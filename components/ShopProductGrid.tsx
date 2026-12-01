@@ -76,6 +76,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     startX: number;
     startScroll: number;
     dragged: boolean;
+    captured: boolean;
     lastX: number;
     lastTime: number;
     velocity: number;
@@ -185,6 +186,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     startX: number;
     startScroll: number;
     dragged: boolean;
+    captured: boolean;
   } | null>(null);
   const navSuppressClickRef = useRef(false);
   // Mũi tên chỉ hiện khi hàng còn cuộn được về hướng đó.
@@ -216,18 +218,27 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   const beginNavDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
     navDragRef.current = {
       startX: e.clientX,
       startScroll: el.scrollLeft,
       dragged: false,
+      captured: false,
     };
   };
   const moveNavDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = navDragRef.current;
     if (!d) return;
     const dx = e.clientX - d.startX;
-    if (Math.abs(dx) > 6) d.dragged = true;
+    if (Math.abs(dx) > 6) {
+      d.dragged = true;
+      if (!d.captured) {
+        // Chỉ bắt sự kiện khi đã chắc là đang kéo (không phải
+        // bấm) — bắt ngay từ lúc bấm sẽ làm mất click của thẻ
+        // danh mục, giống lỗi ở hàng sản phẩm.
+        d.captured = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+    }
     if (d.dragged) e.currentTarget.scrollLeft = d.startScroll - dx;
   };
   const endNavDrag = () => {
@@ -311,13 +322,12 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       const el = rowRefs.current[category];
       if (!el) return;
       cancelInertia();
-      // Giữ bắt sự kiện để kéo nhanh ra ngoài khung vẫn cuộn tiếp.
-      e.currentTarget.setPointerCapture(e.pointerId);
       dragRef.current = {
         el,
         startX: e.clientX,
         startScroll: el.scrollLeft,
         dragged: false,
+        captured: false,
         lastX: e.clientX,
         lastTime: performance.now(),
         velocity: 0,
@@ -331,7 +341,18 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       const el = rowRefs.current[category];
       if (!drag || !el) return;
       const dx = e.clientX - drag.startX;
-      if (Math.abs(dx) > 6) drag.dragged = true;
+      if (Math.abs(dx) > 6) {
+        drag.dragged = true;
+        if (!drag.captured) {
+          // Chỉ bắt sự kiện khi đã chắc là đang kéo (không phải
+          // bấm): bắt ngay từ lúc bấm sẽ làm trình duyệt đổi đích
+          // của cú click sang hàng ngang, thẻ sản phẩm không nhận
+          // được click nên bấm Chọn gói / Mua ngay không chạy.
+          // Bắt muộn thế này vẫn giữ kéo nhanh ra ngoài khung.
+          drag.captured = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
+      }
       if (drag.dragged) {
         // Vận tốc kéo (px/ms), làm mượt để tính quán tính lúc thả.
         const now = performance.now();
