@@ -15,7 +15,7 @@ import { Product, User } from '../types';
 // không khớp hậu tố thời hạn nên tự thành nhóm riêng 1 sản phẩm,
 // vẫn mua được thẳng, khỏi bị chìm trong nhóm gốc mà không chọn
 // được (vì trùng loại gói + thời hạn với bản gốc).
-const DURATION_SUFFIX = /\s*\d+\s*(t|tháng|năm)\s*$/i;
+const DURATION_SUFFIX = /\s*\d+\s*(t|d|tháng|năm|tuần|ngày)\s*$/i;
 
 export function baseAppName(name: string): string {
   const base = (name || '').replace(DURATION_SUFFIX, '').trim();
