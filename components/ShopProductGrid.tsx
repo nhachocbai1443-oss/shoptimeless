@@ -95,7 +95,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       {/* 2 danh mục trên 1 hàng (màn hình lớn), 1 danh mục 1 hàng
           trên điện thoại. Thẻ app nhỏ gọn: 2 thẻ 1 hàng trong mỗi
           danh mục, chữ và nút đều thu lại so với bản trước. */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-16">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
         {sortedCategories.map((category, sectionIdx) => {
           const catProducts = groupedByCategory[category];
           const groups = groupProducts(catProducts);
@@ -122,7 +122,10 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
             <div
               key={category}
               id={`category-section-${sectionIdx}`}
-              className="space-y-6"
+              // Khung riêng cho từng danh mục: nền trắng bo tròn, viền
+              // hồng nhạt, bóng nhẹ — 2 danh mục cạnh nhau không còn
+              // lẫn vào nhau, hàng thẻ lệch nhau cũng không lộ nữa.
+              className="bg-white rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 space-y-5"
             >
               {/* Category Header (giữ nguyên như trang cũ) */}
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -141,6 +144,9 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                   {groups.length} app
                 </div>
               </div>
+
+              {/* Đường kẻ ngăn cách tiêu đề với lưới thẻ */}
+              <div className="h-px bg-gradient-to-r from-pink-200 via-purple-100 to-transparent" />
 
               {/* Lưới thẻ app: 1 app = 1 thẻ, dù app đó có bao nhiêu gói */}
               <div className="grid grid-cols-2 gap-4">
