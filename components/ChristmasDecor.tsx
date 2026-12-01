@@ -2,8 +2,9 @@ import React, { useEffect } from 'react';
 
 // Trang trí Giáng Sinh: ông già Noel bay (code SVG do user gửi — đúng con
 // ông già Noel của Melody: 1 tuần lộc kéo xe trượt tuyết đỏ chở quà, bay
-// ngang dải trên trang, hướng bay ngẫu nhiên trái/phải, đường bay lượn
-// sóng, rớt quà lấp lánh phía sau xe) + tuyết rơi khắp trang.
+// ngang dải trên trang, hướng bay ngẫu nhiên trái/phải, bay chậm êm như
+// Melody (~32px/giây — thời gian bay tính theo quãng đường), lắc nhẹ
+// theo thời gian, rớt quà lấp lánh phía sau xe) + tuyết rơi khắp trang.
 // Gắn ở App.tsx, ngoài Layout nên hiện trên mọi trang (trang chủ, shop
 // phụ, chi tiết, checkout, admin).
 // Khác bản gốc: logic bay chạy trong useEffect với dọn dẹp đầy đủ khi
@@ -95,12 +96,13 @@ const ChristmasDecor: React.FC = () => {
       const end_x = left_to_right ? vw + 20 : -180;
       const start_y = 60 + Math.random() * Math.max(80, vh * 0.25);
       const end_y = 60 + Math.random() * Math.max(120, vh * 0.35);
-      const duration = 8500 + Math.random() * 3500;
-      const slope_deg =
-        (Math.atan2(end_y - start_y, Math.abs(end_x - start_x)) * 180) /
-        Math.PI;
+      // Bay chậm như Melody (~32px/giây, ~1 phút/băng ngang trên desktop):
+      // thời gian bay tính theo quãng đường thay vì cố định 8,5-12s, vì
+      // cố định thì màn hình rộng bay rất nhanh. Bay ngang mức, không
+      // nghiêng theo độ dốc nữa (nghiêng + lượn sóng làm xe bị lắc).
+      const duration =
+        (Math.abs(end_x - start_x) / 32) * 1000 * (0.9 + Math.random() * 0.2);
       const flip = left_to_right ? '' : ' scaleX(-1)';
-      const angle = left_to_right ? slope_deg : -slope_deg;
 
       container.innerHTML = SANTA_SVG;
       container.style.opacity = '0.92';
@@ -113,7 +115,9 @@ const ChristmasDecor: React.FC = () => {
         const elapsed = now - start_time;
         const progress = Math.min(1, elapsed / duration);
         const x = start_x + (end_x - start_x) * progress;
-        const wave_y = Math.sin(progress * Math.PI * 3) * 14;
+        // Lắc nhẹ theo thời gian (±8px, ~3 giây/chu kỳ) thay vì lượn sóng
+        // 3 vòng theo tiến độ (±14px) — lắc đều, êm như web Melody.
+        const wave_y = Math.sin(now * 0.002) * 8;
         const y = start_y + (end_y - start_y) * progress + wave_y;
 
         container.style.transform =
@@ -121,12 +125,10 @@ const ChristmasDecor: React.FC = () => {
           x.toFixed(2) +
           'px, ' +
           y.toFixed(2) +
-          'px) rotate(' +
-          angle.toFixed(1) +
-          'deg)' +
+          'px)' +
           flip;
 
-        if (now - last_spark > 180 && progress > 0.03 && progress < 0.96) {
+        if (now - last_spark > 300 && progress > 0.03 && progress < 0.96) {
           last_spark = now;
           const tail_x = left_to_right ? x + 22 : x + 135;
           spawn_spark(tail_x, y + 40);
