@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../firebase';
 import { collection, getDocs, query, orderBy, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, where, writeBatch } from 'firebase/firestore';
 import { uploadImageToSupabase } from '../supabase';
@@ -63,6 +63,24 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
   // Products State
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
+
+  // Giữ vị trí cuộn khi quay lại từ form sửa/thêm: form lưu xong
+  // sẽ điều hướng về đây kèm id sản phẩm trong location.state;
+  // đợi bảng tải xong rồi cuộn đúng tới hàng đó, chỉ làm 1 lần
+  // cho mỗi lần mở trang (tránh lần tải lại sau lại tự cuộn).
+  const location = useLocation();
+  const pendingScrollIdRef = useRef<string | null>(
+    (location.state as any)?.scrollToProductId ?? null
+  );
+  const scrollRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!pendingScrollIdRef.current || scrollRestoredRef.current) return;
+    if (loadingProducts || products.length === 0) return;
+    scrollRestoredRef.current = true;
+    document
+      .getElementById(`product-${pendingScrollIdRef.current}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [loadingProducts, products]);
 
   // CTVs State
   const [ctvs, setCtvs] = useState<User[]>([]);
@@ -479,6 +497,10 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
         await fanOutNewMainProduct({ ...duplicateData, id: newDocRef.id });
       }
       alert(`Đã nhân bản: ${product.name} (Bản sao)`);
+      // Nhân bản xong thì cuộn tới đúng bản sao (nằm ngay sau bản
+      // gốc) thay vì nhảy lên đầu trang như trước.
+      pendingScrollIdRef.current = newDocRef.id;
+      scrollRestoredRef.current = false;
       fetchProducts();
     } catch (err) {
       console.error('Error duplicating product:', err);
@@ -996,7 +1018,7 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
               </button>
             </div>
 
-            {loadingProducts ? (
+            {loadingProducts && products.length === 0 ? (
               <div className="text-center py-20 text-gray-400">Đang tải sản phẩm...</div>
             ) : (
               <ProductTable
