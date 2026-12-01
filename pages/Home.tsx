@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { db } from '../firebase';
 import { collection, getDocs, query, orderBy, doc, getDoc } from 'firebase/firestore';
 import { Product, User, Category } from '../types';
-import ProductTable from '../components/ProductTable';
+import ShopProductGrid from '../components/ShopProductGrid';
 
 interface Props {
   user: User | null;
@@ -16,9 +16,6 @@ const DEFAULT_CATEGORY_INFO: Record<string, { icon: string, desc: string, color:
   'GIẢI TRÍ NGHE NHẠC': { icon: '🎵', desc: 'Giải trí thả ga, không lo về giá...', color: 'from-purple-500 to-pink-600' }
 };
 
-const INITIAL_SHOW = 6;   // Số sản phẩm hiển thị ban đầu mỗi danh mục
-const LOAD_MORE_STEP = 5; // Số sản phẩm thêm mỗi lần nhấn Xem thêm
-
 const Home: React.FC<Props> = ({ user }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,9 +26,6 @@ const Home: React.FC<Props> = ({ user }) => {
   const [categoryInfo, setCategoryInfo] = useState<Record<string, { icon: string, desc: string, color: string }>>(DEFAULT_CATEGORY_INFO);
   // Thứ tự danh mục (để sắp xếp đúng)
   const [categoryOrder, setCategoryOrder] = useState<string[]>([]);
-
-  // State lưu số sản phẩm đang hiển thị cho mỗi danh mục
-  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
 
   const fetchProducts = async () => {
     try {
@@ -122,35 +116,6 @@ const Home: React.FC<Props> = ({ user }) => {
     return name.includes(q) || category.includes(q) || notes.includes(q) || form.includes(q) || pkg.includes(q);
   });
 
-  // Nhóm sản phẩm theo danh mục
-  const groupedProducts = filteredProducts.reduce((acc, product) => {
-    const cat = product.category || 'Khác';
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(product);
-    return acc;
-  }, {} as Record<string, Product[]>);
-
-  // Sắp xếp danh mục theo thứ tự từ Firestore, danh mục không có trong settings thì để cuối
-  const sortedCategories = Object.keys(groupedProducts).sort((a, b) => {
-    const idxA = categoryOrder.indexOf(a);
-    const idxB = categoryOrder.indexOf(b);
-    if (idxA === -1 && idxB === -1) return 0;
-    if (idxA === -1) return 1;
-    if (idxB === -1) return -1;
-    return idxA - idxB;
-  });
-
-  // Hàm lấy số sản phẩm hiển thị cho một danh mục
-  const getVisibleCount = (category: string) => visibleCounts[category] ?? INITIAL_SHOW;
-
-  // Hàm tăng thêm LOAD_MORE_STEP sản phẩm cho một danh mục
-  const handleLoadMore = (category: string) => {
-    setVisibleCounts(prev => ({
-      ...prev,
-      [category]: (prev[category] ?? INITIAL_SHOW) + LOAD_MORE_STEP
-    }));
-  };
-
   return (
     <div className="w-full flex flex-col items-center py-6 animate-fade-in bg-transparent min-h-screen">
       {/* Compact Header Section */}
@@ -235,58 +200,13 @@ const Home: React.FC<Props> = ({ user }) => {
             </button>
           </div>
         ) : (
-          sortedCategories.map((category) => {
-            const catProducts = groupedProducts[category];
-            const info = categoryInfo[category];
-            const visibleCount = getVisibleCount(category);
-            const displayedProducts = catProducts.slice(0, visibleCount);
-            const remaining = catProducts.length - visibleCount;
-            const hasMore = remaining > 0;
-
-            return (
-              <div key={category} className="space-y-8">
-                {/* Category Header */}
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-                  <div className="space-y-2">
-                    <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-gradient-to-r ${info?.color || 'from-gray-400 to-gray-600'} text-white text-xs font-bold uppercase tracking-wider shadow-sm`}>
-                      {info?.icon || '📦'} {category}
-                    </div>
-                    <h2 className="text-2xl font-cute font-bold text-gray-900">
-                      {category}
-                    </h2>
-                    <p className="text-gray-400 text-sm font-medium">
-                      {info?.desc || 'Danh sách sản phẩm'}
-                    </p>
-                  </div>
-                  <div className="text-gray-300 font-mono text-sm hidden md:block">
-                    {catProducts.length} items
-                  </div>
-                </div>
-
-                {/* Product Table (chỉ hiện displayedProducts) */}
-                <ProductTable products={displayedProducts} user={user} />
-
-                {/* Nút Xem thêm */}
-                {hasMore && (
-                  <div className="flex flex-col items-center gap-2 pt-2">
-                    <button
-                      onClick={() => handleLoadMore(category)}
-                      className="group flex items-center gap-3 bg-white hover:bg-primary border-2 border-primary text-primary hover:text-white px-8 py-3 rounded-2xl font-bold text-sm transition-all shadow-sm hover:shadow-lg hover:shadow-primary/20 hover:-translate-y-0.5 active:scale-95"
-                    >
-                      <span className="text-base group-hover:rotate-180 transition-transform duration-300">⬇️</span>
-                      Xem thêm {Math.min(remaining, LOAD_MORE_STEP)} sản phẩm
-                      <span className="bg-primary/10 group-hover:bg-white/20 text-primary group-hover:text-white text-xs font-black px-2 py-0.5 rounded-full transition-colors">
-                        còn {remaining}
-                      </span>
-                    </button>
-                    <p className="text-xs text-gray-300">
-                      Đang hiển thị {displayedProducts.length} / {catProducts.length} sản phẩm
-                    </p>
-                  </div>
-                )}
-              </div>
-            );
-          })
+          <ShopProductGrid
+            products={filteredProducts}
+            user={user}
+            shopSlug={null}
+            categoryInfo={categoryInfo}
+            categoryOrder={categoryOrder}
+          />
         )}
       </div>
 
