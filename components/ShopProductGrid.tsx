@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Product, User } from '../types';
 import {
@@ -111,42 +111,62 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     (user?.role === 'subadmin' && !!shopSlug && user.shop_slug === shopSlug);
 
   // Nhóm sản phẩm theo danh mục (giữ đúng cách nhóm của trang cũ).
-  const groupedByCategory = products.reduce((acc, product) => {
-    const cat = product.category || 'Khác';
-    // Sản phẩm thuộc danh mục đang ẩn thì khách không thấy.
-    if (!canSeeHidden && hiddenCategories.includes(cat)) return acc;
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(product);
-    return acc;
-  }, {} as Record<string, Product[]>);
+  // Bọc useMemo để các mảng dẫn xuất giữ nguyên tham chiếu khi
+  // products không đổi — nếu không, useEffect của mũi tên hàng
+  // danh mục (phụ thuộc vào mảng đó) sẽ chạy sau mỗi lần render
+  // rồi setState tiếp, thành vòng lặp render vô hạn làm trang đơ,
+  // bấm Chọn gói / Mua ngay không được.
+  const groupedByCategory = useMemo(
+    () =>
+      products.reduce((acc, product) => {
+        const cat = product.category || 'Khác';
+        // Sản phẩm thuộc danh mục đang ẩn thì khách không thấy.
+        if (!canSeeHidden && hiddenCategories.includes(cat)) return acc;
+        if (!acc[cat]) acc[cat] = [];
+        acc[cat].push(product);
+        return acc;
+      }, {} as Record<string, Product[]>),
+    [products, canSeeHidden, hiddenCategories]
+  );
 
   // Sắp xếp danh mục theo thứ tự từ Cài đặt, danh mục không có
   // trong Cài đặt thì để cuối (giữ đúng thứ tự của trang cũ).
-  const sortedCategories = Object.keys(groupedByCategory).sort((a, b) => {
-    const idxA = categoryOrder.indexOf(a);
-    const idxB = categoryOrder.indexOf(b);
-    if (idxA === -1 && idxB === -1) return 0;
-    if (idxA === -1) return 1;
-    if (idxB === -1) return -1;
-    return idxA - idxB;
-  });
+  const sortedCategories = useMemo(
+    () =>
+      Object.keys(groupedByCategory).sort((a, b) => {
+        const idxA = categoryOrder.indexOf(a);
+        const idxB = categoryOrder.indexOf(b);
+        if (idxA === -1 && idxB === -1) return 0;
+        if (idxA === -1) return 1;
+        if (idxB === -1) return -1;
+        return idxA - idxB;
+      }),
+    [groupedByCategory, categoryOrder]
+  );
 
   // Hàng thẻ hiện TẤT CẢ danh mục trong Cài đặt (kể cả danh mục
   // chưa có sản phẩm, để bấm vào xem + thêm sản phẩm sau), rồi tới
   // các danh mục có sản phẩm nhưng chưa có trong Cài đặt.
-  const navCategories: string[] = [];
-  for (const c of categoryOrder) {
-    if (!navCategories.includes(c)) navCategories.push(c);
-  }
-  for (const c of sortedCategories) {
-    if (!navCategories.includes(c)) navCategories.push(c);
-  }
+  const navCategories: string[] = useMemo(() => {
+    const list: string[] = [];
+    for (const c of categoryOrder) {
+      if (!list.includes(c)) list.push(c);
+    }
+    for (const c of sortedCategories) {
+      if (!list.includes(c)) list.push(c);
+    }
+    return list;
+  }, [categoryOrder, sortedCategories]);
 
   // Khách/CTV không thấy thẻ của danh mục đang ẩn; admin/chủ shop
   // xem để kiểm tra thì vẫn thấy.
-  const visibleNavCategories = canSeeHidden
-    ? navCategories
-    : navCategories.filter((c) => !hiddenCategories.includes(c));
+  const visibleNavCategories = useMemo(
+    () =>
+      canSeeHidden
+        ? navCategories
+        : navCategories.filter((c) => !hiddenCategories.includes(c)),
+    [navCategories, canSeeHidden, hiddenCategories]
+  );
 
   // Thứ tự khung hiển thị: đang chọn 1 danh mục thì đưa khung đó
   // lên đầu, các khung khác vẫn ở bên dưới theo thứ tự cũ (đủ
@@ -172,10 +192,15 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   const updateNavArrows = () => {
     const el = navRowRef.current;
     if (!el) return;
-    setNavCanScroll({
+    const next = {
       left: el.scrollLeft > 4,
       right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
-    });
+    };
+    // Chỉ setState khi giá trị thật sự đổi (giữ nguyên tham chiếu
+    // cũ thì React bỏ qua, tránh render thừa).
+    setNavCanScroll((prev) =>
+      prev.left === next.left && prev.right === next.right ? prev : next
+    );
   };
   useEffect(() => {
     updateNavArrows();
