@@ -86,6 +86,18 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     }
   };
 
+  // Danh mục đang chọn ở hàng thẻ danh mục phía trên (null = Tất cả).
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+
+  // Bấm 1 thẻ danh mục thì cuộn tới khung của danh mục đó (khung đã
+  // có id category-section-{số thứ tự}); "Tất cả" thì về khung đầu.
+  const scrollToCategory = (category: string | null, sectionIdx: number) => {
+    setActiveCategory(category);
+    document
+      .getElementById(`category-section-${sectionIdx}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const isCTV = user?.role === 'ctv';
 
   // Nhóm sản phẩm theo danh mục (giữ đúng cách nhóm của trang cũ).
@@ -145,6 +157,8 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     Object.values(rowRefs.current).forEach((el) => {
       if (el) el.scrollLeft = 0;
     });
+    // Danh sách đổi (lọc/tìm kiếm) thì bỏ chọn danh mục cũ.
+    setActiveCategory(null);
     requestAnimationFrame(refresh);
     window.addEventListener('resize', refresh);
     return () => window.removeEventListener('resize', refresh);
@@ -239,6 +253,61 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
 
   return (
     <>
+      {/* Hàng thẻ danh mục kiểu Melody: "Tất cả" + 1 thẻ cho mỗi
+          danh mục đang có sản phẩm (icon lấy đúng icon danh mục đã
+          đặt trong Cài đặt, giống tiêu đề từng khung bên dưới).
+          Bấm thẻ nào thì cuộn tới khung danh mục đó, khỏi kéo tay
+          tìm. Kéo ngang được trên điện thoại. */}
+      {sortedCategories.length > 0 && (
+        <div className="flex gap-3 overflow-x-auto pb-2 mb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <button
+            type="button"
+            onClick={() => scrollToCategory(null, 0)}
+            className={`flex flex-col items-center justify-center gap-1.5 w-[104px] sm:w-[112px] shrink-0 py-3 rounded-2xl border-2 shadow-sm transition-all ${
+              activeCategory === null
+                ? 'bg-pink-500 border-pink-500 text-white shadow-md shadow-pink-200'
+                : 'bg-white border-pink-100 text-gray-700 hover:border-pink-300 hover:-translate-y-0.5'
+            }`}
+          >
+            <span className="text-3xl leading-none">🗂️</span>
+            <span className="text-xs font-bold leading-tight text-center px-1">
+              Tất cả
+            </span>
+          </button>
+          {sortedCategories.map((category, sectionIdx) => {
+            const info = categoryInfo[category];
+            const active = activeCategory === category;
+            return (
+              <button
+                key={category}
+                type="button"
+                onClick={() => scrollToCategory(category, sectionIdx)}
+                className={`flex flex-col items-center justify-center gap-1.5 w-[104px] sm:w-[112px] shrink-0 py-3 rounded-2xl border-2 shadow-sm transition-all ${
+                  active
+                    ? 'bg-pink-50 border-pink-400 text-pink-600 shadow-md shadow-pink-100'
+                    : 'bg-white border-pink-100 text-gray-700 hover:border-pink-300 hover:-translate-y-0.5'
+                }`}
+              >
+                <span className="text-3xl leading-none">
+                  {info?.icon || '📦'}
+                </span>
+                <span
+                  className="text-xs font-bold leading-tight text-center px-1"
+                  style={{
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {category}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Mỗi danh mục 1 khung riêng, trong khung là hàng ngang 2 tầng
           (2 hàng app), thẻ app nhỏ để hiện được nhiều app cùng lúc. */}
       <div className="flex flex-col gap-10">
@@ -255,7 +324,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
               id={`category-section-${sectionIdx}`}
               // Khung riêng cho từng danh mục: viền hồng nhạt, bóng nhẹ,
               // nền trắng loang hồng nhạt xuống dưới + dải màu ở mép trên.
-              className="bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 space-y-5 overflow-hidden"
+              className="scroll-mt-24 bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 space-y-5 overflow-hidden"
             >
               {/* Dải màu ở mép trên của khung */}
               <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
