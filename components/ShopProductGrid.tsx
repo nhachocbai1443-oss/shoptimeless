@@ -55,10 +55,23 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   // tính là bấm vào thẻ).
   const suppressClickRef = useRef(false);
   const dragRef = useRef<{
+    el: HTMLDivElement;
     startX: number;
     startScroll: number;
     dragged: boolean;
+    lastX: number;
+    lastTime: number;
+    velocity: number;
   } | null>(null);
+  // Animation quán tính sau khi thả chuột (kéo mạnh thì hàng trôi
+  // thêm một đoạn rồi dừng hẳn, như vuốt trên điện thoại).
+  const inertiaRef = useRef<number | null>(null);
+  const cancelInertia = () => {
+    if (inertiaRef.current !== null) {
+      cancelAnimationFrame(inertiaRef.current);
+      inertiaRef.current = null;
+    }
+  };
 
   const isCTV = user?.role === 'ctv';
 
@@ -129,6 +142,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   const scrollToPage = (category: string, page: number) => {
     const el = rowRefs.current[category];
     if (!el) return;
+    cancelInertia();
     el.scrollTo({ left: (page - 1) * el.clientWidth, behavior: 'smooth' });
   };
 
@@ -139,12 +153,17 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const el = rowRefs.current[category];
       if (!el) return;
+      cancelInertia();
       // Giữ bắt sự kiện để kéo nhanh ra ngoài khung vẫn cuộn tiếp.
       e.currentTarget.setPointerCapture(e.pointerId);
       dragRef.current = {
+        el,
         startX: e.clientX,
         startScroll: el.scrollLeft,
         dragged: false,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocity: 0,
       };
       el.style.scrollBehavior = 'auto';
     };
@@ -156,7 +175,16 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       if (!drag || !el) return;
       const dx = e.clientX - drag.startX;
       if (Math.abs(dx) > 6) drag.dragged = true;
-      if (drag.dragged) el.scrollLeft = drag.startScroll - dx;
+      if (drag.dragged) {
+        // Vận tốc kéo (px/ms), làm mượt để tính quán tính lúc thả.
+        const now = performance.now();
+        const dt = Math.max(1, now - drag.lastTime);
+        const instV = (e.clientX - drag.lastX) / dt;
+        drag.velocity = drag.velocity * 0.7 + instV * 0.3;
+        drag.lastX = e.clientX;
+        drag.lastTime = now;
+        el.scrollLeft = drag.startScroll - dx;
+      }
     };
 
   const endDrag = () => {
@@ -169,6 +197,19 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       setTimeout(() => {
         suppressClickRef.current = false;
       }, 50);
+      // Quán tính: hàng trôi tiếp theo hướng vừa kéo rồi dừng dần.
+      const el = drag.el;
+      let v = -drag.velocity * 16;
+      const step = () => {
+        v *= 0.95;
+        if (Math.abs(v) < 0.5) {
+          inertiaRef.current = null;
+          return;
+        }
+        el.scrollLeft += v;
+        inertiaRef.current = requestAnimationFrame(step);
+      };
+      inertiaRef.current = requestAnimationFrame(step);
     }
     Object.values(rowRefs.current).forEach((el) => {
       if (el) el.style.scrollBehavior = '';
@@ -185,8 +226,8 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
 
   return (
     <>
-      {/* Mỗi danh mục 1 hàng ngang riêng (màn hình lớn cũng chỉ 1
-          danh mục 1 hàng), thẻ app nhỏ để hiện được nhiều app cùng lúc. */}
+      {/* Mỗi danh mục 1 khung riêng, trong khung là hàng ngang 2 tầng
+          (2 hàng app), thẻ app nhỏ để hiện được nhiều app cùng lúc. */}
       <div className="flex flex-col gap-10">
         {sortedCategories.map((category, sectionIdx) => {
           const catProducts = groupedByCategory[category];
@@ -229,7 +270,8 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
               {/* Đường kẻ ngăn cách tiêu đề với hàng sản phẩm */}
               <div className="h-px bg-gradient-to-r from-pink-200 via-purple-100 to-transparent" />
 
-              {/* Hàng ngang: giữ chuột kéo qua lại, hoặc bấm mũi tên
+              {/* Hàng ngang 2 tầng: giữ chuột kéo qua lại (thả ra
+                  hàng trôi thêm một đoạn rồi dừng), hoặc bấm mũi tên
                   to 2 bên để sang trang. */}
               <div className="relative">
                 <div
@@ -245,7 +287,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                   onClickCapture={onRowClickCapture}
                   onDragStart={(e) => e.preventDefault()}
                   style={{ touchAction: 'pan-x' }}
-                  className="flex gap-4 overflow-x-auto py-2 snap-x snap-proximity select-none cursor-grab active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="grid grid-flow-col grid-rows-2 auto-cols-[150px] sm:auto-cols-[165px] gap-4 overflow-x-auto py-2 select-none cursor-grab active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
                   {groups.map((group) => {
                     const inStock = groupInStock(group);
@@ -276,7 +318,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                       <div
                         key={group.key}
                         onClick={() => goToGroup(group)}
-                        className={`w-[200px] sm:w-[210px] shrink-0 snap-start bg-white rounded-3xl border border-slate-100 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col ${
+                        className={`bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col ${
                           inStock ? 'cursor-pointer' : 'opacity-70'
                         }`}
                       >
@@ -305,9 +347,9 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                           )}
                         </div>
 
-                        <div className="p-3 flex flex-col gap-1.5 flex-1">
+                        <div className="p-2.5 flex flex-col gap-1 flex-1">
                           <h3
-                            className="font-cute font-bold text-sm text-gray-900 leading-snug"
+                            className="font-cute font-bold text-xs text-gray-900 leading-snug"
                             style={{
                               display: '-webkit-box',
                               WebkitLineClamp: 2,
@@ -339,7 +381,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                             <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wide block">
                               {multi ? 'Giá từ' : 'Giá'}
                             </span>
-                            <span className="text-base font-cute font-bold text-gray-900">
+                            <span className="text-sm font-cute font-bold text-gray-900">
                               {(Number(minPrice) || 0).toLocaleString('vi-VN')}đ
                             </span>
                             {isCTV && (
@@ -354,7 +396,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                               goToGroup(group);
                             }}
                             disabled={!inStock}
-                            className={`w-full px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+                            className={`w-full px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
                               inStock
                                 ? 'bg-primary hover:bg-pink-600 text-white shadow-md shadow-primary/20'
                                 : 'bg-gray-100 text-gray-400 cursor-not-allowed'
