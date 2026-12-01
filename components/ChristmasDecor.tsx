@@ -3,8 +3,8 @@ import React, { useEffect } from 'react';
 // Trang trí Giáng Sinh: ông già Noel bay (code SVG do user gửi — đúng con
 // ông già Noel của Melody: 1 tuần lộc kéo xe trượt tuyết đỏ chở quà, bay
 // ngang dải trên trang, hướng bay ngẫu nhiên trái/phải, bay chậm êm như
-// Melody (~32px/giây — thời gian bay tính theo quãng đường), lắc nhẹ
-// theo thời gian, rớt quà lấp lánh phía sau xe) + tuyết rơi khắp trang.
+// Melody (~32px/giây — thời gian bay tính theo quãng đường), nhấp nhô
+// lên xuống rõ theo thời gian, rớt quà lấp lánh phía sau xe) + tuyết rơi khắp trang.
 // Gắn ở App.tsx, ngoài Layout nên hiện trên mọi trang (trang chủ, shop
 // phụ, chi tiết, checkout, admin).
 // Khác bản gốc: logic bay chạy trong useEffect với dọn dẹp đầy đủ khi
@@ -115,9 +115,10 @@ const ChristmasDecor: React.FC = () => {
         const elapsed = now - start_time;
         const progress = Math.min(1, elapsed / duration);
         const x = start_x + (end_x - start_x) * progress;
-        // Lắc nhẹ theo thời gian (±8px, ~3 giây/chu kỳ) thay vì lượn sóng
-        // 3 vòng theo tiến độ (±14px) — lắc đều, êm như web Melody.
-        const wave_y = Math.sin(now * 0.002) * 8;
+        // Bay lên bay xuống rõ như web Melody: lắc dọc theo thời gian
+        // (±30px, ~3,5 giây/chu kỳ) — thấy rõ xe nhấp nhô trong lúc bay.
+        // (Bản trước chỉ lắc ±8px nên nhìn như bay ngang một đường thẳng.)
+        const wave_y = Math.sin(now * 0.0018) * 30;
         const y = start_y + (end_y - start_y) * progress + wave_y;
 
         container.style.transform =
