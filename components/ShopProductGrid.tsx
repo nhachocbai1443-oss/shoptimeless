@@ -36,6 +36,19 @@ const pageList = (total: number, current: number): (number | '…')[] => {
   return out;
 };
 
+// Màu nền khung từng thẻ sản phẩm, xoay vòng 6 tông pastel nhạt để
+// thẻ tách khỏi nền trắng của khung danh mục (thẻ trắng trên nền
+// trắng nhìn không rõ). Viết đủ tên class để Tailwind nhận diện.
+// Vùng ảnh trong thẻ giữ nền trắng để ảnh sản phẩm nổi lên.
+const CARD_COLORS = [
+  { bg: 'bg-violet-50', border: 'border-violet-100' },
+  { bg: 'bg-sky-50', border: 'border-sky-100' },
+  { bg: 'bg-emerald-50', border: 'border-emerald-100' },
+  { bg: 'bg-amber-50', border: 'border-amber-100' },
+  { bg: 'bg-rose-50', border: 'border-rose-100' },
+  { bg: 'bg-cyan-50', border: 'border-cyan-100' },
+];
+
 const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   products,
   user,
@@ -289,9 +302,12 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                   style={{ touchAction: 'pan-x' }}
                   className="grid grid-flow-col grid-rows-2 auto-cols-[150px] sm:auto-cols-[165px] gap-4 overflow-x-auto py-2 select-none cursor-grab active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
-                  {groups.map((group) => {
+                  {groups.map((group, cardIdx) => {
                     const inStock = groupInStock(group);
                     const multi = group.products.length > 1;
+                    // Màu nền thẻ xoay vòng theo vị trí trong hàng.
+                    const cardColor =
+                      CARD_COLORS[cardIdx % CARD_COLORS.length];
                     const image =
                       group.products.find((p) => p.image_url)?.image_url ||
                       '';
@@ -318,11 +334,11 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                       <div
                         key={group.key}
                         onClick={() => goToGroup(group)}
-                        className={`bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col ${
+                        className={`${cardColor.bg} ${cardColor.border} rounded-2xl border shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col ${
                           inStock ? 'cursor-pointer' : 'opacity-70'
                         }`}
                       >
-                        <div className="relative bg-slate-50">
+                        <div className="relative bg-white">
                           {image ? (
                             <img
                               src={image}
@@ -331,7 +347,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                               className="w-full aspect-[16/10] object-contain pointer-events-none"
                             />
                           ) : (
-                            <div className="w-full aspect-[16/10] flex items-center justify-center text-5xl bg-gray-50">
+                            <div className="w-full aspect-[16/10] flex items-center justify-center text-5xl bg-white">
                               📦
                             </div>
                           )}
