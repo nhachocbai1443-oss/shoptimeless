@@ -137,26 +137,42 @@ const Home: React.FC<Props> = ({ user }) => {
         </div>
 
         {/* Integrated Search Bar */}
-        <div className="w-full max-w-sm relative group">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-            <span className="text-lg group-focus-within:scale-110 transition-transform">🔍</span>
+        <form
+          className="w-full max-w-xl relative group"
+          onSubmit={(e) => {
+            e.preventDefault();
+            // Bấm Tìm kiếm thì cuộn xuống danh sách sản phẩm đã lọc.
+            document
+              .getElementById('category-section-0')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        >
+          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+            <span className="text-xl group-focus-within:scale-110 transition-transform">🔍</span>
           </div>
           <input
             type="text"
             placeholder="Tìm sản phẩm nhanh..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-10 py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm focus:border-primary focus:ring-4 focus:ring-primary/5 focus:outline-none transition-all text-sm font-medium placeholder:text-gray-300"
+            className="w-full pl-12 pr-32 py-3.5 bg-white border-2 border-pink-200 rounded-2xl shadow-md shadow-pink-100/60 focus:border-pink-400 focus:ring-4 focus:ring-pink-100 focus:outline-none transition-all text-base font-medium placeholder:text-gray-300"
           />
           {searchQuery && (
-            <button 
+            <button
+              type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-primary transition-colors"
+              className="absolute top-1/2 -translate-y-1/2 right-32 text-gray-400 hover:text-primary transition-colors"
             >
               <span className="text-lg">✕</span>
             </button>
           )}
-        </div>
+          <button
+            type="submit"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-5 py-2 rounded-xl bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all"
+          >
+            Tìm kiếm
+          </button>
+        </form>
       </div>
 
       {/* CTV Notification Area */}
