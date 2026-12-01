@@ -53,7 +53,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
     price_ctvtime: undefined,
     price_ctv_sub: 0,
     discount_percent: 0,
-    sort_order: 0,
+    sort_order: undefined,
     is_hot: false,
     in_stock: true,
     notes: '',
@@ -242,6 +242,27 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
     }
   };
 
+  // Sản phẩm mới mà không nhập số thứ tự thì tự xếp cuối danh
+  // mục: lấy số thứ tự lớn nhất trong cùng danh mục + cùng shop
+  // rồi cộng 1. Đọc lỗi thì trả 0 (giữ hành vi cũ, xếp đầu).
+  const getNextSortOrder = async (category: string): Promise<number> => {
+    try {
+      const snap = await getDocs(collection(db, 'products'));
+      let max = 0;
+      snap.docs.forEach((d) => {
+        const data = d.data() as any;
+        const sameShop = isSubShop ? data.shop_slug === shopSlug : !data.shop_slug;
+        if (sameShop && (data.category || '') === category) {
+          const n = Number(data.sort_order) || 0;
+          if (n > max) max = n;
+        }
+      });
+      return max + 1;
+    } catch {
+      return 0;
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name) { alert('Vui lòng nhập tên sản phẩm!'); return; }
@@ -283,6 +304,13 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
       productData.form = productData.form || '';
       productData.package = productData.package || '';
       productData.category = productData.category || categories[0]?.name || DEFAULT_CATEGORIES[0].name;
+      // Thêm mới mà không nhập số thứ tự (để trống/0) thì tự
+      // xếp cuối danh mục: lấy số lớn nhất trong cùng danh mục
+      // + cùng shop rồi cộng 1. Sửa sản phẩm cũ thì giữ nguyên
+      // số đã có, không tự đổi.
+      if (!isEdit && !productData.sort_order) {
+        productData.sort_order = await getNextSortOrder(productData.category);
+      }
       // Gắn mã shop: form shop phụ thì gắn mã shop đó, form chính
       // thì bỏ mã shop (sản phẩm chính). Nhờ vậy admin phụ sửa
       // ở đây không bao giờ ghi đè lên sản phẩm chính.
@@ -304,6 +332,9 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
         delete productData.price_ctv_sub;
       }
 
+      // Id để quay lại trang quản trị thì cuộn đúng tới sản phẩm
+      // vừa lưu (sửa xong thì là id cũ, thêm mới thì là id vừa tạo).
+      let savedId: string | undefined = isEdit ? productId! : undefined;
       if (isEdit) {
         await updateDoc(doc(db, 'products', productId!), productData);
         // Truyền giá CTV sang shop phụ — CHỈ LUỒNG CỦA CHÍNH:
@@ -324,6 +355,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
         alert('Đã cập nhật sản phẩm thành công!');
       } else {
         const newRef = await addDoc(collection(db, 'products'), { ...productData, created_at: new Date().toISOString() });
+        savedId = newRef.id;
         // Admin chính thêm MỚI thì tự sao chép sang các shop phụ.
         // Admin phụ thêm mới, và cả 2 bên sửa sản phẩm cũ, thì
         // không sao chép đi đâu cả. Truyền luôn id vừa tạo để bản
@@ -333,7 +365,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
         }
         alert('Đã thêm sản phẩm mới thành công!');
       }
-      navigate(backPath);
+      navigate(backPath, { state: { scrollToProductId: savedId } });
     } catch (err: any) {
       if (err.code === 'permission-denied') {
         // Thử làm mới session rồi lưu lại
@@ -374,6 +406,11 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
             productData.form = productData.form || '';
             productData.package = productData.package || '';
             productData.category = productData.category || categories[0]?.name || DEFAULT_CATEGORIES[0].name;
+            // Thêm mới mà không nhập số thứ tự (để trống/0) thì tự
+            // xếp cuối danh mục (như nhánh trên).
+            if (!isEdit && !productData.sort_order) {
+              productData.sort_order = await getNextSortOrder(productData.category);
+            }
             if (isSubShop) {
               productData.shop_slug = shopSlug;
             } else {
@@ -389,6 +426,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
               delete productData.price_ctv_sub;
             }
 
+            let savedId: string | undefined = isEdit ? productId! : undefined;
             if (isEdit) {
               await updateDoc(doc(db, 'products', productId!), productData);
               // Truyền giá CTV sang shop phụ — chỉ luồng của
@@ -406,12 +444,13 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
               alert('Đã cập nhật sản phẩm thành công!');
             } else {
               const newRef = await addDoc(collection(db, 'products'), { ...productData, created_at: new Date().toISOString() });
+              savedId = newRef.id;
               if (!isSubShop) {
                 await fanOutNewMainProduct({ ...productData, id: newRef.id });
               }
               alert('Đã thêm sản phẩm mới thành công!');
             }
-            navigate(backPath);
+            navigate(backPath, { state: { scrollToProductId: savedId } });
             return;
           } catch (retryErr: any) {
             alert(`Lỗi khi lưu sản phẩm: ${retryErr.message || JSON.stringify(retryErr)}`);
@@ -442,7 +481,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
         <div className="flex items-center gap-4 mb-8">
           <button
             type="button"
-            onClick={() => navigate(backPath)}
+            onClick={() => navigate(backPath, { state: isEdit ? { scrollToProductId: productId } : undefined })}
             className="flex items-center gap-2 px-5 py-2.5 bg-white rounded-2xl shadow-sm border border-gray-100 text-gray-600 font-bold hover:text-primary hover:border-primary transition-all group"
           >
             <span className="group-hover:-translate-x-1 transition-transform">⬅️</span> Quay lại
@@ -613,9 +652,12 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
                 type="number"
                 value={form.sort_order ?? ''}
                 onFocus={(e) => e.target.select()}
-                onChange={e => setForm(prev => ({ ...prev, sort_order: e.target.value === '' ? 0 : Number(e.target.value) }))}
+                onChange={e => setForm(prev => ({ ...prev, sort_order: e.target.value === '' ? undefined : Number(e.target.value) }))}
                 className="w-full px-4 py-3 rounded-2xl border-2 border-pink-50 focus:border-primary focus:outline-none focus:ring-4 focus:ring-pink-100 transition-all font-medium"
               />
+              {!isEdit && (
+                <p className="text-xs text-gray-400 mt-1">Để trống: tự xếp cuối danh mục.</p>
+              )}
             </div>
           </div>
 
@@ -768,7 +810,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
           <div className="flex justify-end gap-3 pt-4 border-t-2 border-pink-50">
             <button
               type="button"
-              onClick={() => navigate(backPath)}
+              onClick={() => navigate(backPath, { state: isEdit ? { scrollToProductId: productId } : undefined })}
               className="px-6 py-3 rounded-xl font-bold text-gray-500 hover:bg-gray-100 transition-all border-2 border-transparent"
             >
               Hủy
