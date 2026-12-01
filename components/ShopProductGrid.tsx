@@ -92,9 +92,10 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   // Bấm 1 thẻ danh mục thì CHUYỂN luôn sang danh mục đó: đưa khung
   // của danh mục đó lên đầu (ngay dưới hàng thẻ), các khung khác
   // vẫn ở bên dưới theo thứ tự cũ — đủ danh mục, không ẩn khung
-  // nào. "Tất cả" thì về thứ tự gốc.
-  const selectCategory = (category: string | null) => {
-    setActiveCategory(category);
+  // nào. Bấm lại thẻ đang chọn thì bỏ chọn, về thứ tự gốc (mặc
+  // định đã hiện tất cả rồi nên không cần thẻ "Tất cả" riêng).
+  const selectCategory = (category: string) => {
+    setActiveCategory((prev) => (prev === category ? null : category));
   };
 
   const isCTV = user?.role === 'ctv';
@@ -266,29 +267,17 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     // trang cha chèn khoảng cách lớn giữa nav và khung đầu tiên.
     <div className="flex flex-col gap-6">
       {/* Hàng thẻ danh mục kiểu Melody, đặt trong khung màu giống
-          khung danh mục bên dưới: "Tất cả" + 1 thẻ cho mỗi danh
-          mục đang có sản phẩm (icon lấy đúng icon danh mục đã đặt
-          trong Cài đặt). Bấm thẻ nào thì đưa khung đó lên đầu, các
-          khung khác vẫn ở bên dưới. Kéo ngang được trên điện thoại. */}
+          khung danh mục bên dưới: 1 thẻ cho mỗi danh mục đang có
+          sản phẩm (icon lấy đúng icon danh mục đã đặt trong Cài
+          đặt). Không có thẻ "Tất cả" vì mặc định đã hiện tất cả.
+          Bấm thẻ nào thì đưa khung đó lên đầu, các khung khác vẫn
+          ở bên dưới; bấm lại thẻ đang chọn thì về thứ tự gốc.
+          Kéo ngang được trên điện thoại. */}
       {sortedCategories.length > 0 && (
         <div className="bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 overflow-hidden">
           {/* Dải màu ở mép trên của khung, giống khung danh mục */}
           <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
           <div className="flex gap-3 overflow-x-auto pt-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <button
-            type="button"
-            onClick={() => selectCategory(null)}
-            className={`flex flex-col items-center justify-center gap-1.5 w-[104px] sm:w-[112px] shrink-0 py-3 rounded-2xl border-2 shadow-sm transition-all ${
-              activeCategory === null
-                ? 'bg-pink-500 border-pink-500 text-white shadow-md shadow-pink-200'
-                : 'bg-white border-pink-100 text-gray-700 hover:border-pink-300 hover:-translate-y-0.5'
-            }`}
-          >
-            <span className="text-3xl leading-none">🗂️</span>
-            <span className="text-xs font-bold leading-tight text-center px-1">
-              Tất cả
-            </span>
-          </button>
           {sortedCategories.map((category) => {
             const info = categoryInfo[category];
             const active = activeCategory === category;
