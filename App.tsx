@@ -12,6 +12,7 @@ import ProductFormPage from './pages/ProductFormPage';
 import ProductNotesPage from './pages/ProductNotesPage';
 import ProductDetailPage from './pages/ProductDetailPage';
 import ShopPage from './pages/ShopPage';
+import ChristmasDecor from './components/ChristmasDecor';
 import { User } from './types';
 
 const SESSION_KEY = 'studytimeless_user';
@@ -325,6 +326,8 @@ function App() {
 
   return (
     <HashRouter>
+      {/* Trang trí Giáng Sinh: ông già Noel bay + tuyết rơi, mọi trang. */}
+      <ChristmasDecor />
       <Layout user={user} onLogout={handleLogout} checkoutShopSlug={checkoutShopSlug}>
         <PageErrorBoundary>
         <Routes>
