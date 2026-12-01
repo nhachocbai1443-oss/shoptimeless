@@ -7,6 +7,7 @@ import {
   groupMinPrice,
   groupInStock,
 } from '../utils/productGroups';
+import CategoryIcon from './CategoryIcon';
 
 interface ShopProductGridProps {
   // Sản phẩm đã lọc (theo shop, ẩn/hiện, tìm kiếm) và đã sắp xếp
@@ -118,6 +119,17 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     if (idxB === -1) return -1;
     return idxA - idxB;
   });
+
+  // Hàng thẻ hiện TẤT CẢ danh mục trong Cài đặt (kể cả danh mục
+  // chưa có sản phẩm, để bấm vào xem + thêm sản phẩm sau), rồi tới
+  // các danh mục có sản phẩm nhưng chưa có trong Cài đặt.
+  const navCategories: string[] = [];
+  for (const c of categoryOrder) {
+    if (!navCategories.includes(c)) navCategories.push(c);
+  }
+  for (const c of sortedCategories) {
+    if (!navCategories.includes(c)) navCategories.push(c);
+  }
 
   // Thứ tự khung hiển thị: đang chọn 1 danh mục thì đưa khung đó
   // lên đầu, các khung khác vẫn ở bên dưới theo thứ tự cũ (đủ
@@ -278,7 +290,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
           {/* Dải màu ở mép trên của khung, giống khung danh mục */}
           <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
           <div className="flex gap-3 overflow-x-auto pt-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {sortedCategories.map((category) => {
+          {navCategories.map((category) => {
             const info = categoryInfo[category];
             const active = activeCategory === category;
             return (
@@ -292,9 +304,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                     : 'bg-white border-pink-100 text-gray-700 hover:border-pink-300 hover:-translate-y-0.5'
                 }`}
               >
-                <span className="text-3xl leading-none">
-                  {info?.icon || '📦'}
-                </span>
+                <CategoryIcon name={category} fallback={info?.icon} />
                 <span
                   className="text-xs font-bold leading-tight text-center px-1"
                   style={{
@@ -317,9 +327,39 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
           (2 hàng app), thẻ app nhỏ để hiện được nhiều app cùng lúc. */}
       <div className="flex flex-col gap-10">
         {visibleCategories.map((category, sectionIdx) => {
-          const catProducts = groupedByCategory[category];
-          const groups = groupProducts(catProducts);
+          const catProducts = groupedByCategory[category] || [];
           const info = categoryInfo[category];
+          // Danh mục chưa có sản phẩm (mới thêm trong Cài đặt):
+          // hiện khung trống để biết mà thêm sản phẩm sau.
+          if (catProducts.length === 0) {
+            return (
+              <div
+                key={category}
+                id={`category-section-${sectionIdx}`}
+                className="scroll-mt-24 bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 space-y-5 overflow-hidden"
+              >
+                <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
+                <div className="bg-gradient-to-r from-pink-50 via-purple-50/60 to-transparent rounded-2xl px-4 py-3">
+                  <div className="space-y-2">
+                    <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-gradient-to-r ${info?.color || 'from-gray-400 to-gray-600'} text-white text-xs font-bold uppercase tracking-wider shadow-sm`}>
+                      {info?.icon || '📦'} {category}
+                    </div>
+                    <h2 className="text-2xl font-cute font-bold text-gray-900">
+                      {category}
+                    </h2>
+                    <p className="text-gray-400 text-sm font-medium">
+                      {info?.desc || 'Danh sách sản phẩm'}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-center text-gray-400 text-sm font-medium py-6">
+                  Chưa có sản phẩm trong danh mục này. Thêm sản phẩm trong
+                  trang Quản trị để hiện ở đây nhé.
+                </p>
+              </div>
+            );
+          }
+          const groups = groupProducts(catProducts);
           const { current: page = 1, total: totalPages = 1 } =
             pageInfo[category] || {};
 
