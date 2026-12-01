@@ -89,10 +89,10 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   // Danh mục đang chọn ở hàng thẻ danh mục phía trên (null = Tất cả).
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
-  // Bấm 1 thẻ danh mục thì CHUYỂN luôn sang danh mục đó: chỉ hiện
-  // khung của danh mục đó, các khung khác ẩn đi (như web Melody),
-  // không cuộn nhảy xuống dưới như bản trước. "Tất cả" thì hiện lại
-  // hết các khung.
+  // Bấm 1 thẻ danh mục thì CHUYỂN luôn sang danh mục đó: đưa khung
+  // của danh mục đó lên đầu (ngay dưới hàng thẻ), các khung khác
+  // vẫn ở bên dưới theo thứ tự cũ — đủ danh mục, không ẩn khung
+  // nào. "Tất cả" thì về thứ tự gốc.
   const selectCategory = (category: string | null) => {
     setActiveCategory(category);
   };
@@ -117,6 +117,17 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     if (idxB === -1) return -1;
     return idxA - idxB;
   });
+
+  // Thứ tự khung hiển thị: đang chọn 1 danh mục thì đưa khung đó
+  // lên đầu, các khung khác vẫn ở bên dưới theo thứ tự cũ (đủ
+  // danh mục, không ẩn khung nào).
+  const visibleCategories =
+    activeCategory === null
+      ? sortedCategories
+      : [
+          activeCategory,
+          ...sortedCategories.filter((c) => c !== activeCategory),
+        ];
 
   const detailPath = (group: ProductGroup) =>
     shopSlug
@@ -257,9 +268,8 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       {/* Hàng thẻ danh mục kiểu Melody, đặt trong khung màu giống
           khung danh mục bên dưới: "Tất cả" + 1 thẻ cho mỗi danh
           mục đang có sản phẩm (icon lấy đúng icon danh mục đã đặt
-          trong Cài đặt). Bấm thẻ nào thì chuyển luôn sang danh mục
-          đó (chỉ hiện khung đó), không cuộn nhảy xuống dưới.
-          Kéo ngang được trên điện thoại. */}
+          trong Cài đặt). Bấm thẻ nào thì đưa khung đó lên đầu, các
+          khung khác vẫn ở bên dưới. Kéo ngang được trên điện thoại. */}
       {sortedCategories.length > 0 && (
         <div className="bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 overflow-hidden">
           {/* Dải màu ở mép trên của khung, giống khung danh mục */}
@@ -317,12 +327,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
       {/* Mỗi danh mục 1 khung riêng, trong khung là hàng ngang 2 tầng
           (2 hàng app), thẻ app nhỏ để hiện được nhiều app cùng lúc. */}
       <div className="flex flex-col gap-10">
-        {sortedCategories.map((category, sectionIdx) => {
-          // Đang chọn 1 danh mục thì chỉ hiện khung của danh mục đó,
-          // các khung khác ẩn đi (chuyển danh mục kiểu Melody).
-          if (activeCategory !== null && category !== activeCategory) {
-            return null;
-          }
+        {visibleCategories.map((category, sectionIdx) => {
           const catProducts = groupedByCategory[category];
           const groups = groupProducts(catProducts);
           const info = categoryInfo[category];
