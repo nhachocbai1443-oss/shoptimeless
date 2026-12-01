@@ -29,16 +29,24 @@ const fmt = (n: number) => `${(Number(n) || 0).toLocaleString('vi-VN')}đ`;
 interface Props {
   products: Product[];
   user: User | null;
+  // Mã shop phụ (ShopPage truyền vào): slide + banner bấm vào
+  // thì sang trang chi tiết của đúng shop đó. Để trống / null
+  // là shop chính.
+  shopSlug?: string | null;
 }
 
-const HomeBanner: React.FC<Props> = ({ products, user }) => {
+const HomeBanner: React.FC<Props> = ({ products, user, shopSlug }) => {
   const navigate = useNavigate();
   const [index, setIndex] = useState(0);
+  const slug = shopSlug || null;
 
   // Nhom san pham noi bat de lam slide giua.
   const slides = useMemo(() => {
     const visible = products.filter(
-      (p) => !p.shop_slug && !p.is_hidden && p.in_stock !== false
+      (p) =>
+        (p.shop_slug || null) === slug &&
+        !p.is_hidden &&
+        p.in_stock !== false
     );
     const groups = groupProducts(visible);
     const out: ProductGroup[] = [];
@@ -47,7 +55,7 @@ const HomeBanner: React.FC<Props> = ({ products, user }) => {
       if (g && !out.includes(g)) out.push(g);
     }
     return out;
-  }, [products]);
+  }, [products, slug]);
 
   // Tu chay slide moi 5 giay.
   useEffect(() => {
@@ -64,8 +72,10 @@ const HomeBanner: React.FC<Props> = ({ products, user }) => {
   const winkGroup = slides.find((g) => norm(g.baseName).includes('wink')) || null;
   const meituGroup = slides.find((g) => norm(g.baseName).includes('meitu')) || null;
 
-  const goDetail = (g: ProductGroup) =>
-    navigate(`/product/${defaultProduct(g, user).id}`);
+  const goDetail = (g: ProductGroup) => {
+    const id = defaultProduct(g, user).id;
+    navigate(slug ? `/${slug}/product/${id}` : `/product/${id}`);
+  };
 
   const sideBanner = (
     src: string,

@@ -5,6 +5,7 @@ import { collection, getDocs, query, where, doc, getDoc } from 'firebase/firesto
 import { Product, User, Category } from '../types';
 import ShopProductGrid from '../components/ShopProductGrid';
 import ShopBottomSections from '../components/ShopBottomSections';
+import HomeBanner from '../components/HomeBanner';
 import { RESERVED_SLUGS, getShopSettings } from '../utils/shop';
 
 interface Props {
@@ -245,6 +246,11 @@ const ShopPage: React.FC<Props> = ({ user }) => {
             Tìm kiếm
           </button>
         </form>
+      </div>
+
+      {/* Banner đầu trang: 2 banner dọc 2 bên + slide chính giữa */}
+      <div className="w-full max-w-6xl px-4 mb-8">
+        <HomeBanner products={products} user={user} shopSlug={shopSlug} />
       </div>
 
       <div className="w-full max-w-6xl px-4 space-y-20 pb-20">
