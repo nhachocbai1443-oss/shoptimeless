@@ -10,6 +10,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import CheckoutPage from './pages/CheckoutPage';
 import ProductFormPage from './pages/ProductFormPage';
 import ProductNotesPage from './pages/ProductNotesPage';
+import ProductDetailPage from './pages/ProductDetailPage';
 import ShopPage from './pages/ShopPage';
 import { User } from './types';
 
@@ -400,6 +401,13 @@ function App() {
           />
 
           <Route path="/checkout/:productId" element={<CheckoutPage user={user} onProductShopSlug={setCheckoutShopSlug} />} />
+
+          {/* Trang chọn gói của 1 app: /product/:id ở shop chính,
+              /:shopSlug/product/:id ở shop phụ. Trang chính thì
+              chặn trên domain lạ như trang chủ chính; trang phụ
+              thì mở bình thường như trang shop phụ. */}
+          <Route path="/product/:productId" element={!isMainHost() ? <BlockedMainPage /> : <ProductDetailPage user={user} />} />
+          <Route path="/:shopSlug/product/:productId" element={<ProductDetailPage user={user} />} />
 
           {/* Trang ghi chú sản phẩm KHÔNG chặn trên domain lạ: nó
               là nội dung theo từng sản phẩm, bảng shop phụ cũng
