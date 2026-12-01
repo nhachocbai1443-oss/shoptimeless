@@ -19,7 +19,6 @@ interface ProductTableProps {
   forceAdminView?: boolean;
 }
 
-
 const ProductTable: React.FC<ProductTableProps> = ({
   products,
   user,
