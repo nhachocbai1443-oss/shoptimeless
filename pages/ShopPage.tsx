@@ -203,12 +203,41 @@ const ShopPage: React.FC<Props> = ({ user }) => {
       </div>
 
       <div className="w-full max-w-6xl px-4 pb-4">
-        <input
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="🔍 Tìm sản phẩm trong shop này..."
-          className="w-full px-6 py-3 rounded-2xl border-2 border-pink-50 focus:border-primary focus:outline-none font-medium shadow-sm"
-        />
+        <form
+          className="relative group"
+          onSubmit={(e) => {
+            e.preventDefault();
+            // Bấm Tìm kiếm thì cuộn xuống danh sách sản phẩm đã lọc.
+            document
+              .getElementById('category-section-0')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        >
+          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+            <span className="text-xl group-focus-within:scale-110 transition-transform">🔍</span>
+          </div>
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm sản phẩm trong shop này..."
+            className="w-full pl-12 pr-32 py-3.5 rounded-2xl border-2 border-pink-200 bg-white text-base font-medium placeholder:text-gray-300 shadow-md shadow-pink-100/60 focus:border-pink-400 focus:ring-4 focus:ring-pink-100 focus:outline-none transition-all"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute top-1/2 -translate-y-1/2 right-32 text-gray-400 hover:text-primary transition-colors"
+            >
+              <span className="text-lg">✕</span>
+            </button>
+          )}
+          <button
+            type="submit"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-5 py-2 rounded-xl bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-500 text-white text-sm font-bold shadow-md hover:shadow-lg transition-all"
+          >
+            Tìm kiếm
+          </button>
+        </form>
       </div>
 
       <div className="w-full max-w-6xl px-4 space-y-20 pb-20">
