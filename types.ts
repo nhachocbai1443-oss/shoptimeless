@@ -80,6 +80,9 @@ export interface Category {
   desc: string;
   color: string;
   sort_order: number;
+  // Danh mục đang ẩn thì khách không thấy ở trang chủ (cả thẻ
+  // danh mục lẫn khung sản phẩm); admin xem để kiểm tra vẫn thấy.
+  is_hidden?: boolean;
 }
 
 export interface AppSettings {

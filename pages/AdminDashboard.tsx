@@ -791,6 +791,17 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
     setCategories(prev => prev.filter(c => c.id !== id));
   };
 
+  // Ẩn/hiện danh mục: chỉ đổi trong state, vẫn phải bấm "Lưu tất
+  // cả cài đặt" ở cuối trang mới ghi xuống Firestore (giống sửa
+  // tên/icon). Danh mục đang ẩn thì khách không thấy ở trang chủ
+  // (cả thẻ danh mục lẫn khung sản phẩm), admin xem để kiểm tra
+  // thì vẫn thấy.
+  const handleToggleCategoryHidden = (id: string) => {
+    setCategories(prev =>
+      prev.map(c => (c.id === id ? { ...c, is_hidden: !c.is_hidden } : c))
+    );
+  };
+
   const handleStartEditCategory = (cat: Category) => {
     setEditingCategoryId(cat.id);
     setEditingCategory({ ...cat });
@@ -1280,7 +1291,7 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
             {/* ===== QUẢN LÝ DANH MỤC ===== */}
             <div className="bg-white/90 backdrop-blur-sm p-8 rounded-[40px] border border-slate-200 shadow-[0_24px_50px_-24px_rgba(15,23,42,0.28)]">
               <h3 className="text-2xl font-cute font-bold text-primary mb-2">Quản lý danh mục 🗂️</h3>
-              <p className="text-xs text-gray-400 mb-6">Thêm, sửa, xóa danh mục sản phẩm. Nhớ nhấn <strong>Lưu tất cả cài đặt</strong> ở cuối trang để áp dụng.</p>
+              <p className="text-xs text-gray-400 mb-6">Thêm, sửa, xóa, ẩn/hiện danh mục sản phẩm (công tắc xanh = đang hiện, xám = đang ẩn, khách không thấy). Nhớ nhấn <strong>Lưu tất cả cài đặt</strong> ở cuối trang để áp dụng.</p>
 
               {/* Danh sách danh mục hiện có */}
               <div className="space-y-3 mb-6">
@@ -1288,7 +1299,7 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
                   <p className="text-center text-gray-400 italic text-sm py-4">Chưa có danh mục nào.</p>
                 )}
                 {categories.map((cat) => (
-                  <div key={cat.id} className="rounded-2xl border border-pink-50 bg-white/60 overflow-hidden">
+                  <div key={cat.id} className={`rounded-2xl border border-pink-50 bg-white/60 overflow-hidden ${cat.is_hidden ? 'opacity-60' : ''}`}>
                     {editingCategoryId === cat.id ? (
                       /* --- EDIT MODE --- */
                       <div className="p-5 space-y-4">
@@ -1366,11 +1377,42 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
                           {cat.icon}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="font-bold text-gray-800 text-sm truncate">{cat.name}</p>
+                          <p className="font-bold text-gray-800 text-sm truncate">
+                            {cat.name}
+                            {cat.is_hidden && (
+                              <span className="ml-2 text-[10px] font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full align-middle">ĐANG ẨN</span>
+                            )}
+                          </p>
                           <p className="text-xs text-gray-400 truncate">{cat.desc || 'Chưa có mô tả'}</p>
                         </div>
                         <span className="text-[10px] text-gray-300 font-mono hidden md:block">#{cat.sort_order}</span>
                         <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => handleToggleCategoryHidden(cat.id)}
+                            className={`w-11 h-6 rounded-full transition-all duration-200 relative shrink-0 shadow-inner hover:scale-105 active:scale-95 ${
+                              cat.is_hidden
+                                ? 'bg-gray-200'
+                                : 'bg-gradient-to-r from-green-400 to-emerald-500 shadow-green-200'
+                            }`}
+                            title={cat.is_hidden ? 'Đang ẩn — bấm để hiện lại' : 'Đang hiện — bấm để ẩn'}
+                            aria-label={cat.is_hidden ? 'Hiện danh mục' : 'Ẩn danh mục'}
+                          >
+                            <span
+                              className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-md flex items-center justify-center transition-transform duration-200 ${
+                                cat.is_hidden ? 'translate-x-0' : 'translate-x-5'
+                              }`}
+                            >
+                              {cat.is_hidden ? (
+                                <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                                  <path d="M2 2L10 10M10 2L2 10" stroke="#9ca3af" strokeWidth="1.8" strokeLinecap="round" />
+                                </svg>
+                              ) : (
+                                <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                                  <path d="M2 6.5L4.5 9L10 3" stroke="#16a34a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              )}
+                            </span>
+                          </button>
                           <button
                             onClick={() => handleStartEditCategory(cat)}
                             className="w-8 h-8 flex items-center justify-center bg-yellow-50 text-yellow-600 rounded-xl hover:bg-yellow-100 transition-colors border border-yellow-100 text-sm"

@@ -27,6 +27,8 @@ const Home: React.FC<Props> = ({ user }) => {
   const [categoryInfo, setCategoryInfo] = useState<Record<string, { icon: string, desc: string, color: string }>>(DEFAULT_CATEGORY_INFO);
   // Thứ tự danh mục (để sắp xếp đúng)
   const [categoryOrder, setCategoryOrder] = useState<string[]>([]);
+  // Tên các danh mục đang ẩn (để khách không thấy, admin xem kiểm tra vẫn thấy).
+  const [hiddenCategories, setHiddenCategories] = useState<string[]>([]);
 
   const fetchProducts = async () => {
     try {
@@ -84,6 +86,7 @@ const Home: React.FC<Props> = ({ user }) => {
           });
           setCategoryInfo(infoMap);
           setCategoryOrder(orderArr);
+          setHiddenCategories(sorted.filter((c) => c.is_hidden).map((c) => c.name));
         }
       }
     } catch (err) {
@@ -107,6 +110,9 @@ const Home: React.FC<Props> = ({ user }) => {
     // Sản phẩm đang ẩn thì khách và CTV không thấy ở trang chủ;
     // chỉ admin (đang xem để kiểm tra) mới thấy.
     if (user?.role !== 'admin' && p.is_hidden) return false;
+    // Sản phẩm thuộc danh mục đang ẩn cũng vậy (theo công tắc
+    // ẩn/hiện trong Quản lý danh mục).
+    if (user?.role !== 'admin' && hiddenCategories.includes(p.category || '')) return false;
     const q = removeAccents(searchQuery.toLowerCase().trim());
     if (!q) return true;
     const name = removeAccents((p.name || '').toLowerCase());
@@ -223,6 +229,7 @@ const Home: React.FC<Props> = ({ user }) => {
             shopSlug={null}
             categoryInfo={categoryInfo}
             categoryOrder={categoryOrder}
+            hiddenCategories={hiddenCategories}
           />
         )}
       </div>

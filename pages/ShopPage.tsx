@@ -31,6 +31,8 @@ const ShopPage: React.FC<Props> = ({ user }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryInfo, setCategoryInfo] = useState<Record<string, { icon: string; desc: string; color: string }>>(DEFAULT_CATEGORY_INFO);
   const [categoryOrder, setCategoryOrder] = useState<string[]>([]);
+  // Tên các danh mục đang ẩn (để khách không thấy, admin/chủ shop xem kiểm tra vẫn thấy).
+  const [hiddenCategories, setHiddenCategories] = useState<string[]>([]);
   const isOwner = user?.role === 'subadmin' && user.shop_slug === shopSlug;
 
   useEffect(() => {
@@ -101,6 +103,7 @@ const ShopPage: React.FC<Props> = ({ user }) => {
           });
           setCategoryInfo(infoMap);
           setCategoryOrder(orderArr);
+          setHiddenCategories(sorted.filter((c) => c.is_hidden).map((c) => c.name));
         }
       } catch (err: any) {
         console.error('Error loading shop:', err);
@@ -161,6 +164,9 @@ const ShopPage: React.FC<Props> = ({ user }) => {
   // muốn xóa hẳn thì bấm Xóa nó ở đó.
   const filtered = products.filter((p) => {
     if (!(p.category || '').trim()) return false;
+    // Sản phẩm thuộc danh mục đang ẩn thì khách không thấy;
+    // chỉ admin (hoặc chủ shop phụ này) xem để kiểm tra mới thấy.
+    if (!(user?.role === 'admin' || isOwner) && hiddenCategories.includes(p.category || '')) return false;
     if (!q) return true;
     return (
       (p.name || '').toLowerCase().includes(q) ||
@@ -255,6 +261,7 @@ const ShopPage: React.FC<Props> = ({ user }) => {
             shopSlug={shopSlug}
             categoryInfo={categoryInfo}
             categoryOrder={categoryOrder}
+            hiddenCategories={hiddenCategories}
           />
         )}
       </div>

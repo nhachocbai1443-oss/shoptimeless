@@ -20,6 +20,8 @@ interface ShopProductGridProps {
   shopSlug?: string | null;
   categoryInfo: Record<string, { icon: string; desc: string; color: string }>;
   categoryOrder: string[];
+  // Tên các danh mục đang ẩn (khách không thấy, admin/chủ shop xem kiểm tra vẫn thấy).
+  hiddenCategories?: string[];
 }
 
 // Dãy số trang: ít trang thì hiện hết, nhiều trang thì chỉ hiện
@@ -56,6 +58,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   shopSlug = null,
   categoryInfo,
   categoryOrder,
+  hiddenCategories = [],
 }) => {
   const navigate = useNavigate();
   // Hàng ngang của từng danh mục (để kéo chuột, bấm mũi tên, tính trang).
@@ -101,9 +104,17 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
 
   const isCTV = user?.role === 'ctv';
 
+  // Admin (và chủ shop phụ khi xem đúng shop của mình) xem để kiểm
+  // tra thì vẫn thấy danh mục đang ẩn; khách và CTV thì không.
+  const canSeeHidden =
+    user?.role === 'admin' ||
+    (user?.role === 'subadmin' && !!shopSlug && user.shop_slug === shopSlug);
+
   // Nhóm sản phẩm theo danh mục (giữ đúng cách nhóm của trang cũ).
   const groupedByCategory = products.reduce((acc, product) => {
     const cat = product.category || 'Khác';
+    // Sản phẩm thuộc danh mục đang ẩn thì khách không thấy.
+    if (!canSeeHidden && hiddenCategories.includes(cat)) return acc;
     if (!acc[cat]) acc[cat] = [];
     acc[cat].push(product);
     return acc;
@@ -131,6 +142,12 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     if (!navCategories.includes(c)) navCategories.push(c);
   }
 
+  // Khách/CTV không thấy thẻ của danh mục đang ẩn; admin/chủ shop
+  // xem để kiểm tra thì vẫn thấy.
+  const visibleNavCategories = canSeeHidden
+    ? navCategories
+    : navCategories.filter((c) => !hiddenCategories.includes(c));
+
   // Thứ tự khung hiển thị: đang chọn 1 danh mục thì đưa khung đó
   // lên đầu, các khung khác vẫn ở bên dưới theo thứ tự cũ (đủ
   // danh mục, không ẩn khung nào).
@@ -141,6 +158,71 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
           activeCategory,
           ...sortedCategories.filter((c) => c !== activeCategory),
         ];
+
+  // --- Hàng thẻ danh mục: kéo giữ chuột để lướt + mũi tên trái/phải ---
+  const navRowRef = useRef<HTMLDivElement | null>(null);
+  const navDragRef = useRef<{
+    startX: number;
+    startScroll: number;
+    dragged: boolean;
+  } | null>(null);
+  const navSuppressClickRef = useRef(false);
+  // Mũi tên chỉ hiện khi hàng còn cuộn được về hướng đó.
+  const [navCanScroll, setNavCanScroll] = useState({ left: false, right: false });
+  const updateNavArrows = () => {
+    const el = navRowRef.current;
+    if (!el) return;
+    setNavCanScroll({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    });
+  };
+  useEffect(() => {
+    updateNavArrows();
+    window.addEventListener('resize', updateNavArrows);
+    return () => window.removeEventListener('resize', updateNavArrows);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleNavCategories]);
+  const scrollNav = (dir: 1 | -1) => {
+    const el = navRowRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' });
+  };
+  const beginNavDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    navDragRef.current = {
+      startX: e.clientX,
+      startScroll: el.scrollLeft,
+      dragged: false,
+    };
+  };
+  const moveNavDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = navDragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.startX;
+    if (Math.abs(dx) > 6) d.dragged = true;
+    if (d.dragged) e.currentTarget.scrollLeft = d.startScroll - dx;
+  };
+  const endNavDrag = () => {
+    if (navDragRef.current?.dragged) {
+      // Nhả chuột xong mới có sự kiện click: chặn cú click đó để
+      // khỏi chọn nhầm thẻ vừa kéo qua.
+      navSuppressClickRef.current = true;
+      setTimeout(() => {
+        navSuppressClickRef.current = false;
+      }, 50);
+    }
+    navDragRef.current = null;
+  };
+  const onNavClickCapture = (e: React.MouseEvent) => {
+    if (navSuppressClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      navSuppressClickRef.current = false;
+    }
+  };
 
   const detailPath = (group: ProductGroup) =>
     shopSlug
@@ -279,18 +361,34 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     // trang cha chèn khoảng cách lớn giữa nav và khung đầu tiên.
     <div className="flex flex-col gap-6">
       {/* Hàng thẻ danh mục kiểu Melody, đặt trong khung màu giống
-          khung danh mục bên dưới: 1 thẻ cho mỗi danh mục đang có
-          sản phẩm (icon lấy đúng icon danh mục đã đặt trong Cài
-          đặt). Không có thẻ "Tất cả" vì mặc định đã hiện tất cả.
-          Bấm thẻ nào thì đưa khung đó lên đầu, các khung khác vẫn
-          ở bên dưới; bấm lại thẻ đang chọn thì về thứ tự gốc.
-          Kéo ngang được trên điện thoại. */}
+          khung danh mục bên dưới: 1 thẻ cho mỗi danh mục trong
+          Cài đặt (kể cả chưa có sản phẩm; danh mục đang ẩn thì
+          khách không thấy thẻ). Không có thẻ "Tất cả" vì mặc định
+          đã hiện tất cả. Bấm thẻ nào thì đưa khung đó lên đầu, các
+          khung khác vẫn ở bên dưới; bấm lại thẻ đang chọn thì về
+          thứ tự gốc. Kéo giữ chuột (hoặc bấm 2 mũi tên 2 bên) để
+          lướt xem hết các thẻ. */}
       {sortedCategories.length > 0 && (
         <div className="bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 overflow-hidden">
           {/* Dải màu ở mép trên của khung, giống khung danh mục */}
           <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
-          <div className="flex gap-3 overflow-x-auto pt-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {navCategories.map((category) => {
+          {/* Bọc hàng thẻ trong relative để đặt 2 mũi tên trái/phải;
+              kéo giữ chuột để lướt ngang như hàng sản phẩm. */}
+          <div className="relative">
+            <div
+              ref={navRowRef}
+              onScroll={updateNavArrows}
+              onPointerDown={beginNavDrag}
+              onPointerMove={moveNavDrag}
+              onPointerUp={endNavDrag}
+              onPointerCancel={endNavDrag}
+              onPointerLeave={endNavDrag}
+              onClickCapture={onNavClickCapture}
+              onDragStart={(e) => e.preventDefault()}
+              style={{ touchAction: 'pan-x' }}
+              className="flex gap-3 overflow-x-auto pt-5 pb-1 cursor-grab active:cursor-grabbing select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+          {visibleNavCategories.map((category) => {
             const info = categoryInfo[category];
             const active = activeCategory === category;
             return (
@@ -319,6 +417,27 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
               </button>
             );
           })}
+            </div>
+            {navCanScroll.left && (
+              <button
+                type="button"
+                onClick={() => scrollNav(-1)}
+                aria-label="Xem danh mục trước"
+                className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-pink-100 text-pink-500 text-2xl leading-none flex items-center justify-center hover:bg-pink-50"
+              >
+                ‹
+              </button>
+            )}
+            {navCanScroll.right && (
+              <button
+                type="button"
+                onClick={() => scrollNav(1)}
+                aria-label="Xem danh mục sau"
+                className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-pink-100 text-pink-500 text-2xl leading-none flex items-center justify-center hover:bg-pink-50"
+              >
+                ›
+              </button>
+            )}
           </div>
         </div>
       )}
