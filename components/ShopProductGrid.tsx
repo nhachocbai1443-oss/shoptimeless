@@ -122,26 +122,32 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
             <div
               key={category}
               id={`category-section-${sectionIdx}`}
-              // Khung riêng cho từng danh mục: nền trắng bo tròn, viền
-              // hồng nhạt, bóng nhẹ — 2 danh mục cạnh nhau không còn
-              // lẫn vào nhau, hàng thẻ lệch nhau cũng không lộ nữa.
-              className="bg-white rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 space-y-5"
+              // Khung riêng cho từng danh mục: viền hồng nhạt, bóng nhẹ,
+              // nền trắng loang hồng nhạt xuống dưới + dải màu ở mép
+              // trên — 2 danh mục cạnh nhau không còn lẫn vào nhau,
+              // hàng thẻ lệch nhau cũng không lộ nữa.
+              className="bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 space-y-5 overflow-hidden"
             >
-              {/* Category Header (giữ nguyên như trang cũ) */}
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-                <div className="space-y-2">
-                  <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-gradient-to-r ${info?.color || 'from-gray-400 to-gray-600'} text-white text-xs font-bold uppercase tracking-wider shadow-sm`}>
-                    {info?.icon || '📦'} {category}
+              {/* Dải màu ở mép trên của khung */}
+              <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
+              {/* Dải tiêu đề: nền pastel hồng-tím nhạt để tiêu đề
+                  danh mục tách khỏi lưới thẻ, nhìn như 1 khu riêng */}
+              <div className="bg-gradient-to-r from-pink-50 via-purple-50/60 to-transparent rounded-2xl px-4 py-3">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-gradient-to-r ${info?.color || 'from-gray-400 to-gray-600'} text-white text-xs font-bold uppercase tracking-wider shadow-sm`}>
+                      {info?.icon || '📦'} {category}
+                    </div>
+                    <h2 className="text-2xl font-cute font-bold text-gray-900">
+                      {category}
+                    </h2>
+                    <p className="text-gray-400 text-sm font-medium">
+                      {info?.desc || 'Danh sách sản phẩm'}
+                    </p>
                   </div>
-                  <h2 className="text-2xl font-cute font-bold text-gray-900">
-                    {category}
-                  </h2>
-                  <p className="text-gray-400 text-sm font-medium">
-                    {info?.desc || 'Danh sách sản phẩm'}
-                  </p>
-                </div>
-                <div className="text-gray-300 font-mono text-sm hidden md:block">
-                  {groups.length} app
+                  <div className="text-gray-300 font-mono text-sm hidden md:block">
+                    {groups.length} app
+                  </div>
                 </div>
               </div>
 
@@ -179,7 +185,9 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
                         inStock ? 'cursor-pointer' : 'opacity-70'
                       }`}
                     >
-                      <div className="relative bg-white">
+                      {/* Vùng ảnh nền xám rất nhạt để ảnh sản phẩm
+                          nổi lên trên nền trắng của thẻ */}
+                      <div className="relative bg-slate-50">
                         {image ? (
                           <img
                             src={image}
