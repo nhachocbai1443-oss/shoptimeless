@@ -3,6 +3,7 @@ import { db } from '../firebase';
 import { collection, getDocs, query, orderBy, doc, getDoc } from 'firebase/firestore';
 import { Product, User, Category } from '../types';
 import ShopProductGrid from '../components/ShopProductGrid';
+import ShopBottomSections from '../components/ShopBottomSections';
 
 interface Props {
   user: User | null;
@@ -224,6 +225,11 @@ const Home: React.FC<Props> = ({ user }) => {
             categoryOrder={categoryOrder}
           />
         )}
+      </div>
+
+      {/* Đánh giá khách hàng + Tại sao chọn shop */}
+      <div className="w-full max-w-6xl px-4">
+        <ShopBottomSections />
       </div>
 
       {/* Contact Section */}
