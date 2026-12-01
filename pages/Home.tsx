@@ -4,6 +4,7 @@ import { collection, getDocs, query, orderBy, doc, getDoc } from 'firebase/fires
 import { Product, User, Category } from '../types';
 import ShopProductGrid from '../components/ShopProductGrid';
 import ShopBottomSections from '../components/ShopBottomSections';
+import HomeBanner from '../components/HomeBanner';
 
 interface Props {
   user: User | null;
@@ -202,6 +203,11 @@ const Home: React.FC<Props> = ({ user }) => {
           )}
         </div>
       )}
+
+      {/* Banner đầu trang: 2 banner dọc 2 bên + slide chính giữa */}
+      <div className="w-full max-w-6xl px-4 mb-8">
+        <HomeBanner products={products} user={user} />
+      </div>
 
       {/* Product Table Section */}
       <div className="w-full max-w-6xl px-4 space-y-20 pb-20">
