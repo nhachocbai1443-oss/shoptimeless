@@ -89,13 +89,12 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   // Danh mục đang chọn ở hàng thẻ danh mục phía trên (null = Tất cả).
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
-  // Bấm 1 thẻ danh mục thì cuộn tới khung của danh mục đó (khung đã
-  // có id category-section-{số thứ tự}); "Tất cả" thì về khung đầu.
-  const scrollToCategory = (category: string | null, sectionIdx: number) => {
+  // Bấm 1 thẻ danh mục thì CHUYỂN luôn sang danh mục đó: chỉ hiện
+  // khung của danh mục đó, các khung khác ẩn đi (như web Melody),
+  // không cuộn nhảy xuống dưới như bản trước. "Tất cả" thì hiện lại
+  // hết các khung.
+  const selectCategory = (category: string | null) => {
     setActiveCategory(category);
-    document
-      .getElementById(`category-section-${sectionIdx}`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const isCTV = user?.role === 'ctv';
@@ -252,17 +251,23 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
   };
 
   return (
-    <>
-      {/* Hàng thẻ danh mục kiểu Melody: "Tất cả" + 1 thẻ cho mỗi
-          danh mục đang có sản phẩm (icon lấy đúng icon danh mục đã
-          đặt trong Cài đặt, giống tiêu đề từng khung bên dưới).
-          Bấm thẻ nào thì cuộn tới khung danh mục đó, khỏi kéo tay
-          tìm. Kéo ngang được trên điện thoại. */}
+    // Bọc nav + các khung trong 1 div để không bị space-y-20 của
+    // trang cha chèn khoảng cách lớn giữa nav và khung đầu tiên.
+    <div className="flex flex-col gap-6">
+      {/* Hàng thẻ danh mục kiểu Melody, đặt trong khung màu giống
+          khung danh mục bên dưới: "Tất cả" + 1 thẻ cho mỗi danh
+          mục đang có sản phẩm (icon lấy đúng icon danh mục đã đặt
+          trong Cài đặt). Bấm thẻ nào thì chuyển luôn sang danh mục
+          đó (chỉ hiện khung đó), không cuộn nhảy xuống dưới.
+          Kéo ngang được trên điện thoại. */}
       {sortedCategories.length > 0 && (
-        <div className="flex gap-3 overflow-x-auto pb-2 mb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="bg-gradient-to-b from-white via-white to-pink-50/70 rounded-[28px] border border-pink-100 shadow-[0_2px_24px_rgba(244,114,182,0.08)] p-5 sm:p-6 overflow-hidden">
+          {/* Dải màu ở mép trên của khung, giống khung danh mục */}
+          <div className="h-1.5 -mx-5 sm:-mx-6 -mt-5 sm:-mt-6 bg-gradient-to-r from-pink-400 via-fuchsia-400 to-violet-400" />
+          <div className="flex gap-3 overflow-x-auto pt-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
-            onClick={() => scrollToCategory(null, 0)}
+            onClick={() => selectCategory(null)}
             className={`flex flex-col items-center justify-center gap-1.5 w-[104px] sm:w-[112px] shrink-0 py-3 rounded-2xl border-2 shadow-sm transition-all ${
               activeCategory === null
                 ? 'bg-pink-500 border-pink-500 text-white shadow-md shadow-pink-200'
@@ -274,14 +279,14 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
               Tất cả
             </span>
           </button>
-          {sortedCategories.map((category, sectionIdx) => {
+          {sortedCategories.map((category) => {
             const info = categoryInfo[category];
             const active = activeCategory === category;
             return (
               <button
                 key={category}
                 type="button"
-                onClick={() => scrollToCategory(category, sectionIdx)}
+                onClick={() => selectCategory(category)}
                 className={`flex flex-col items-center justify-center gap-1.5 w-[104px] sm:w-[112px] shrink-0 py-3 rounded-2xl border-2 shadow-sm transition-all ${
                   active
                     ? 'bg-pink-50 border-pink-400 text-pink-600 shadow-md shadow-pink-100'
@@ -305,6 +310,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
               </button>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -312,6 +318,11 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
           (2 hàng app), thẻ app nhỏ để hiện được nhiều app cùng lúc. */}
       <div className="flex flex-col gap-10">
         {sortedCategories.map((category, sectionIdx) => {
+          // Đang chọn 1 danh mục thì chỉ hiện khung của danh mục đó,
+          // các khung khác ẩn đi (chuyển danh mục kiểu Melody).
+          if (activeCategory !== null && category !== activeCategory) {
+            return null;
+          }
           const catProducts = groupedByCategory[category];
           const groups = groupProducts(catProducts);
           const info = categoryInfo[category];
@@ -583,7 +594,7 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
           );
         })}
       </div>
-    </>
+    </div>
   );
 };
 
