@@ -236,6 +236,7 @@ const ProductTable: React.FC<ProductTableProps> = ({
     return (
       <tr
         key={product.id}
+        id={`product-${product.id}`}
         data-product-id={product.id}
         data-category={rowCategory}
         className="border-t border-slate-100 hover:bg-indigo-50/60 transition-all duration-150"
