@@ -21,6 +21,7 @@ export const RESERVED_SLUGS = [
   'admin',
   'login',
   'checkout',
+  'product',
   'product-notes',
   's',
   'shop',
