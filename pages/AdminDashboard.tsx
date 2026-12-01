@@ -735,11 +735,14 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       return;
     }
     // Gửi email TRƯỚC, lưu sau: gửi lỗi thì không ghi nhận là
-    // đã gửi, admin sửa lại rồi gửi lại được. Gửi xong mới ghi
-    // nội dung + thời điểm gửi vào đơn để lần sau mở lại vẫn
-    // thấy, và nút ở danh sách hiện "Đã gửi". Trạng thái đơn
-    // (Chờ xử lý / Hoàn tất / Đã hủy) không tự đổi — admin tự
-    // chọn ở cột Trạng thái nếu muốn.
+    // đã gửi, admin sửa lại rồi gửi lại được. Gửi xong chỉ ghi
+    // thời điểm gửi vào đơn (để nút ở danh sách hiện "Đã gửi"),
+    // KHÔNG lưu nội dung giao hàng (tài khoản / mật khẩu) vào
+    // đơn nữa: đơn hàng ai cũng đọc được (Firestore Rules đang
+    // mở), lưu vào là lộ tài khoản đã bán. Nội dung giao chỉ nằm
+    // trong email gửi cho khách. Trạng thái đơn (Chờ xử lý /
+    // Hoàn tất / Đã hủy) không tự đổi — admin tự chọn ở cột
+    // Trạng thái nếu muốn.
     setSendingDelivery(true);
     try {
       await sendDeliveryEmail({
@@ -755,7 +758,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
         orderTime: (deliveryOrder as any).created_at,
       }, deliveryText);
       await updateDoc(doc(db, 'orders', deliveryOrder.id), {
-        delivery_info: deliveryText.trim(),
         delivery_email_sent_at: new Date().toISOString(),
       });
       alert(`Đã gửi email giao hàng cho ${deliveryOrder.email}.`);
@@ -993,7 +995,7 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
                       placeholder={'Tài khoản: ...\nMật khẩu: ...\nGhi chú thêm (nếu có)...'}
                       className="w-full px-4 py-3 rounded-2xl border border-gray-200 focus:outline-none focus:border-primary font-mono text-sm"
                     />
-                    <p className="text-xs text-gray-400 mt-1">Nội dung này sẽ nằm TRÊN thông tin đơn hàng trong email khách nhận. Chỉ khi bạn bấm gửi thì khách mới nhận được email.</p>
+                    <p className="text-xs text-gray-400 mt-1">Nội dung này sẽ nằm TRÊN thông tin đơn hàng trong email khách nhận. Chỉ khi bạn bấm gửi thì khách mới nhận được email. Nội dung không lưu lại vào đơn hàng (để khỏi lộ tài khoản) — muốn xem lại thì mở email đã gửi cho khách.</p>
                   </div>
                   <div className="flex gap-2">
                     <button

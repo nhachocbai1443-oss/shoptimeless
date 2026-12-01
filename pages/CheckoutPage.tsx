@@ -163,7 +163,11 @@ const CheckoutPage: React.FC<Props> = ({ user, onProductShopSlug }) => {
         email: formData.email,
         notes: formData.notes,
         payment_method: selectedMethod?.name || formData.paymentMethod,
-        account_info: accountInfo,
+        // KHONG luu account_info (tai khoan khach dua de nang cap)
+        // vao don hang nua: don hang ai cung doc duoc (Firestore
+        // Rules dang mo), luu vao la lo tai khoan. Admin van nhan
+        // duoc thong tin nay qua Telegram + email bao don luc dat
+        // hang (notifications.ts), nen khong can luu o day.
         status: 'pending',
         created_at: serverTimestamp()
       };
