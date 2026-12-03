@@ -229,9 +229,7 @@ const CheckoutPage: React.FC<Props> = ({ user, onProductShopSlug }) => {
     } catch (err: any) {
       console.error('Error saving order:', err);
       if (err.code === 'permission-denied') {
-        alert('Lỗi: Không có quyền ghi dữ liệu! Kiểm tra Firestore Security Rules.');
       } else {
-        alert(`Lỗi khi lưu đơn hàng: ${err.message || 'Vui lòng thử lại sau.'}`);
       }
     } finally {
       setIsSubmitting(false);

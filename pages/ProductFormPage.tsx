@@ -136,7 +136,6 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
       const publicUrl = await uploadImageToSupabase(file, 'products');
       setForm(prev => ({ ...prev, image_url: publicUrl }));
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi tải ảnh lên!');
     } finally {
       setUploading(false);
     }
@@ -167,7 +166,6 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
       const publicUrl = await uploadImageToSupabase(file, 'products');
       insertTextAtCursor(`\n![ảnh](${publicUrl})\n`);
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi tải ảnh lên!');
     } finally {
       setUploadingNote(false);
     }
@@ -265,7 +263,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name) { alert('Vui lòng nhập tên sản phẩm!'); return; }
+    if (!form.name) { return; }
     setSaving(true);
     try {
       const { id, ...productData } = form as any;
@@ -352,7 +350,6 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
             variants: productData.variants,
           });
         }
-        alert('Đã cập nhật sản phẩm thành công!');
       } else {
         const newRef = await addDoc(collection(db, 'products'), { ...productData, created_at: new Date().toISOString() });
         savedId = newRef.id;
@@ -363,7 +360,6 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
         if (!isSubShop) {
           await fanOutNewMainProduct({ ...productData, id: newRef.id });
         }
-        alert('Đã thêm sản phẩm mới thành công!');
       }
       navigate(backPath, { state: { scrollToProductId: savedId } });
     } catch (err: any) {
@@ -441,25 +437,20 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
                   variants: productData.variants,
                 });
               }
-              alert('Đã cập nhật sản phẩm thành công!');
             } else {
               const newRef = await addDoc(collection(db, 'products'), { ...productData, created_at: new Date().toISOString() });
               savedId = newRef.id;
               if (!isSubShop) {
                 await fanOutNewMainProduct({ ...productData, id: newRef.id });
               }
-              alert('Đã thêm sản phẩm mới thành công!');
             }
             navigate(backPath, { state: { scrollToProductId: savedId } });
             return;
           } catch (retryErr: any) {
-            alert(`Lỗi khi lưu sản phẩm: ${retryErr.message || JSON.stringify(retryErr)}`);
           }
         } else {
-          alert('Phiên đăng nhập đã hết hạn. Vui lòng đăng xuất và đăng nhập lại!');
         }
       } else {
-        alert(`Lỗi khi lưu sản phẩm: ${err.message || JSON.stringify(err)}`);
       }
     } finally {
       setSaving(false);

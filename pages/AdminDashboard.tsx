@@ -323,26 +323,21 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
     const shopName = newSubShopName.trim();
     const slug = normalizeSlug(newSubSlug);
     if (!username || !shopName || !slug) {
-      alert('Nhập đủ: username admin phụ, tên shop và mã link.');
       return;
     }
     if (!isValidSlug(slug)) {
-      alert(`Mã link không hợp lệ. Chỉ dùng chữ thường, số và gạch ngang, không trùng từ cấm (${RESERVED_SLUGS.join(', ')}).`);
       return;
     }
     if (slug === username.toLowerCase()) {
-      alert('Không nên đặt mã link trùng username, vì đăng nhập chỉ cần username nên lộ link là lộ tài khoản. Đặt mã khác với username nhé.');
       return;
     }
     try {
       const nameSnap = await getDocs(query(collection(db, 'users'), where('username', '==', username)));
       if (!nameSnap.empty) {
-        alert('Username này đã có người dùng rồi, đổi username khác.');
         return;
       }
       const slugSnap = await getDocs(query(collection(db, 'users'), where('shop_slug', '==', slug)));
       if (!slugSnap.empty) {
-        alert('Mã link này đã có shop khác dùng rồi, đổi mã khác.');
         return;
       }
       await addDoc(collection(db, 'users'), {
@@ -357,14 +352,12 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       // lúc tạo. Sau đó 2 bên tách riêng, trừ khi admin chính
       // thêm MỚI sản phẩm (xem fanOutNewMainProduct).
       const copied = await copyMainProductsToShop(slug);
-      alert(`Đã tạo admin phụ: ${username}\nShop: ${shopName}\nLink: ${shopLink(slug)}\nĐã sao chép ${copied} sản phẩm từ shop chính sang shop phụ.`);
       setNewSubUsername('');
       setNewSubShopName('');
       setNewSubSlug('');
       fetchSubadmins();
     } catch (err: any) {
       console.error('Error adding subadmin:', err);
-      alert(`Lỗi khi tạo admin phụ: ${err.message || ''}`);
     }
   };
 
@@ -375,20 +368,16 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
     const newSlug = normalizeSlug(edit.shop_slug);
     const oldSlug = sub.shop_slug || '';
     if (!shopName || !newSlug) {
-      alert('Tên shop và mã link không được để trống.');
       return;
     }
     if (!isValidSlug(newSlug)) {
-      alert('Mã link không hợp lệ.');
       return;
     }
     if (newSlug !== oldSlug) {
       const slugSnap = await getDocs(query(collection(db, 'users'), where('shop_slug', '==', newSlug)));
       if (!slugSnap.empty) {
-        alert('Mã link này đã có shop khác dùng rồi, đổi mã khác.');
         return;
       }
-      if (!window.confirm(`Đổi mã link từ "${oldSlug}" sang "${newSlug}"? Link cũ sẽ hết hiệu lực, bạn phải gửi link mới cho admin phụ.`)) return;
     }
     try {
       // Lưu tên shop, mã link VÀ cài đặt thông báo trong cùng 1
@@ -417,16 +406,13 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
           await deleteDoc(doc(db, 'shop_settings', oldSlug));
         }
       }
-      alert('Đã lưu shop phụ.');
       fetchSubadmins();
     } catch (err: any) {
       console.error('Error saving subadmin:', err);
-      alert(`Lỗi khi lưu shop phụ: ${err.message || ''}`);
     }
   };
 
   const handleDeleteSubadmin = async (sub: User) => {
-    if (!window.confirm(`Xóa admin phụ "${sub.username}" và toàn bộ sản phẩm của shop "${sub.shop_name || sub.shop_slug}"? Hành động này không khôi phục được.`)) return;
     try {
       const prodSnap = await getDocs(query(collection(db, 'products'), where('shop_slug', '==', sub.shop_slug)));
       const batch = writeBatch(db);
@@ -438,22 +424,18 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       if (sub.shop_slug) {
         try { await deleteDoc(doc(db, 'shop_settings', sub.shop_slug)); } catch {}
       }
-      alert('Đã xóa admin phụ và sản phẩm của shop đó.');
       fetchSubadmins();
     } catch (err: any) {
       console.error('Error deleting subadmin:', err);
-      alert(`Lỗi khi xóa admin phụ: ${err.message || ''}`);
     }
   };
 
   // --- PRODUCT ACTIONS ---
   const handleDeleteProduct = async (id: string) => {
-    if (!window.confirm('Bạn có chắc muốn xóa sản phẩm này?')) return;
     try {
       await deleteDoc(doc(db, 'products', id));
       fetchProducts();
     } catch (err) {
-      alert('Lỗi khi xóa sản phẩm!');
     }
   };
 
@@ -496,7 +478,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       if (!isSubShop) {
         await fanOutNewMainProduct({ ...duplicateData, id: newDocRef.id });
       }
-      alert(`Đã nhân bản: ${product.name} (Bản sao)`);
       // Nhân bản xong thì cuộn tới đúng bản sao (nằm ngay sau bản
       // gốc) thay vì nhảy lên đầu trang như trước.
       pendingScrollIdRef.current = newDocRef.id;
@@ -504,7 +485,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       fetchProducts();
     } catch (err) {
       console.error('Error duplicating product:', err);
-      alert('Lỗi khi nhân bản sản phẩm!');
     }
   };
 
@@ -527,7 +507,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       });
     } catch (err) {
       console.error('Error toggling product visibility:', err);
-      alert('Lỗi khi đổi trạng thái ẩn/hiện!');
       setProducts(previousProducts);
     }
   };
@@ -554,7 +533,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       await batch.commit();
     } catch (err) {
       console.error('Error saving product order:', err);
-      alert('Lỗi khi lưu thứ tự! Đã trả lại thứ tự cũ, bạn kéo lại giúp mình.');
       setProducts(previousProducts);
       fetchProducts();
     }
@@ -573,7 +551,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
           // Shop phụ KHÔNG được đổi role của tài khoản đã tồn tại:
           // username đăng nhập là toàn cục, đổi role ở đây có thể
           // vô tình cướp quyền của tài khoản chính hoặc shop khác.
-          alert('Username này đã tồn tại, bạn chọn username khác nhé.');
           return;
         }
         const userDoc = querySnapshot.docs[0];
@@ -591,14 +568,11 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       }
       setNewCtvName('');
       fetchCtvs();
-      alert(`Đã thêm CTV: ${cleanName}`);
     } catch (err) {
-      alert('Lỗi khi thêm CTV!');
     }
   };
 
   const handleRemoveCtv = async (id: string) => {
-    if (!window.confirm('Gỡ quyền CTV của người này?')) return;
     try {
       if (isSubShop) {
         // Gỡ luôn mã shop + người tạo để tài khoản này không còn
@@ -610,7 +584,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       }
       fetchCtvs();
     } catch (err) {
-      alert('Lỗi khi gỡ quyền CTV!');
     }
   };
 
@@ -627,7 +600,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
           categories: categories,
           contact_links: contactLinks,
         }, { merge: true });
-        alert('Đã lưu cài đặt riêng của shop! Từ giờ shop này dùng phương thức thanh toán, danh mục và link liên hệ riêng, không ảnh hưởng shop chính.');
       } else {
         await setDoc(doc(db, 'app_settings', '1'), {
           ctv_page_content: ctvPageContent,
@@ -635,11 +607,9 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
           categories: categories,
           contact_links: contactLinks,
         }, { merge: true });
-        alert('Đã lưu cài đặt!');
       }
     } catch (err) {
       console.error('Save settings error:', err);
-      alert('Lỗi khi lưu cài đặt!');
     } finally {
       setSavingSettings(false);
     }
@@ -655,7 +625,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       updatePaymentMethod(index, 'icon_url', publicUrl);
     } catch (err: any) {
       console.error('Error uploading icon to Supabase:', err);
-      alert(err.message || 'Lỗi khi tải icon lên Supabase Storage!');
     } finally {
       setUploadingIcon(null);
     }
@@ -670,7 +639,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       updatePaymentMethod(index, 'custom_qr_url', publicUrl);
     } catch (err: any) {
       console.error('Error uploading custom QR to Supabase:', err);
-      alert(err.message || 'Lỗi khi tải ảnh QR lên Supabase Storage!');
     } finally {
       setUploadingQR(null);
     }
@@ -705,17 +673,14 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       await updateDoc(doc(db, 'orders', id), { status });
       fetchOrders();
     } catch (err) {
-      alert('Lỗi khi cập nhật trạng thái đơn hàng!');
     }
   };
 
   const handleDeleteOrder = async (id: string) => {
-    if (!window.confirm('Bạn có chắc muốn xóa đơn hàng này?')) return;
     try {
       await deleteDoc(doc(db, 'orders', id));
       fetchOrders();
     } catch (err) {
-      alert('Lỗi khi xóa đơn hàng!');
     }
   };
 
@@ -727,11 +692,9 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
   const handleSendDelivery = async () => {
     if (!deliveryOrder) return;
     if (!deliveryText.trim()) {
-      alert('Nhập nội dung giao hàng (tài khoản / mật khẩu) trước đã nhé.');
       return;
     }
     if (!deliveryOrder.email?.trim()) {
-      alert('Đơn này không có email của khách nên không gửi được.');
       return;
     }
     // Gửi email TRƯỚC, lưu sau: gửi lỗi thì không ghi nhận là
@@ -760,11 +723,9 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
       await updateDoc(doc(db, 'orders', deliveryOrder.id), {
         delivery_email_sent_at: new Date().toISOString(),
       });
-      alert(`Đã gửi email giao hàng cho ${deliveryOrder.email}.`);
       setDeliveryOrder(null);
       fetchOrders();
     } catch (err: any) {
-      alert(`Gửi email thất bại: ${err?.message || ''}`);
     } finally {
       setSendingDelivery(false);
     }
@@ -773,7 +734,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
   // --- CATEGORY ACTIONS ---
   const handleAddCategory = () => {
     if (!newCategory.name?.trim()) {
-      alert('Vui lòng nhập tên danh mục!');
       return;
     }
     const cat: Category = {
@@ -789,7 +749,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
   };
 
   const handleDeleteCategory = (id: string) => {
-    if (!window.confirm('Xóa danh mục này? Sản phẩm thuộc danh mục này sẽ không bị xóa.')) return;
     setCategories(prev => prev.filter(c => c.id !== id));
   };
 
@@ -811,7 +770,6 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
 
   const handleSaveEditCategory = () => {
     if (!editingCategory.name?.trim()) {
-      alert('Tên danh mục không được để trống!');
       return;
     }
     setCategories(prev =>
@@ -1112,10 +1070,7 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
                               onClick={() => {
                                 const slug = sub.shop_slug;
                                 if (slug) {
-                                  navigator.clipboard?.writeText(shopLink(slug)).then(
-                                    () => alert('Đã sao chép link shop.'),
-                                    () => alert(shopLink(slug))
-                                  );
+                                  navigator.clipboard?.writeText(shopLink(slug));
                                 }
                               }}
                               className="text-xs text-primary font-bold hover:underline whitespace-nowrap"
