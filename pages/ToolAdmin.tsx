@@ -1,38 +1,50 @@
 // pages/ToolAdmin.tsx — Trang quản lý Tool (/tool), chỉ admin chính.
-// Quản lý key / khách / nhật ký cho cả 2 tool: CapCut Pro 9.9.0 và
-// GPM Login / AdsPower. Dữ liệu đi qua Vercel Function /api/tool
-// (xem utils/toolApi.ts). Phần mở khóa app trên máy khách KHÔNG có
-// ở đây — khách vẫn dùng tool .exe trên máy mình như cũ.
+//
+// Cấu trúc 2 tầng, đúng như tool PC nhưng gom nhiều tool vào 1 web:
+// - Tầng 1 (lưới tool): 1 thẻ cho mỗi tool (CapCut Pro, GPM/AdsPower,
+//   và các tool bạn thêm sau). Nhấn vào thẻ nào thì mở trang quản lý
+//   của tool đó. Có nút "＋ Thêm tool mới".
+// - Tầng 2 (trang quản lý 1 tool): tab y hệt tool PC — tool có nhiều
+//   app con (như GPM: 5.1.7 / 3.0.2 / AdsPower) thì mỗi app 1 tab,
+//   rồi tới tab Khách hàng, Nhật ký, Cấu hình.
+// - Tab Cấu hình: nhập URL + key Supabase của tool đó ngay trên web
+//   (như tab Cấu Hình Supabase ở tool PC), lưu trong trình duyệt
+//   admin. Thêm tool mới cũng ở đây (tên, schema, tiền tố key...).
+// - Phần mở khóa app trên máy khách KHÔNG có ở đây — khách vẫn dùng
+//   tool .exe trên máy mình như cũ.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ToolKind, ToolLicense, ToolLog, ToolUser, TOOL_PLANS, User } from '../types';
+import { ToolLicense, ToolLog, ToolUser, TOOL_PLANS, User } from '../types';
+import {
+  ToolConfig,
+  loadToolConfigs,
+  saveToolConfigs,
+  isToolConfigured,
+  appScopeTabs,
+  scopeLabel,
+  parseScopesText,
+  scopesToText,
+  slugifyId,
+} from '../utils/toolConfig';
 import { toolApi, fmtExpire, fmtDateTime, licenseStatusMeta } from '../utils/toolApi';
 
 interface Props {
   user: User;
 }
 
-const TOOLS_META: Record<ToolKind, { name: string; desc: string; icon: string }> = {
-  capcut: { name: 'CapCut Pro 9.9.0', desc: 'Key bản quyền CapCut Pro', icon: '🎬' },
-  gpm: { name: 'GPM Login / AdsPower', desc: 'Key cho GPM 3.0.2, GPM Global 5.1.7, AdsPower', icon: '🌐' },
-};
-
-const GPM_SCOPES = [
-  { value: 'all', label: 'Dùng chung tất cả app' },
-  { value: 'gpm302', label: 'GPM 3.0.2' },
-  { value: 'gpm517', label: 'GPM Global 5.1.7' },
-  { value: 'adspower', label: 'AdsPower Global' },
-];
-
-const scopeLabel = (s?: string) => (GPM_SCOPES.find((x) => x.value === s)?.label || s || '—');
-
 const inputCls = 'w-full px-4 py-2.5 rounded-2xl border-2 border-pink-50 focus:border-primary focus:outline-none focus:ring-4 focus:ring-pink-100 transition-all font-medium shadow-sm';
 const btnPrimary = 'bg-primary hover:bg-pink-600 text-white px-5 py-2.5 rounded-2xl font-bold shadow-lg transition-all disabled:opacity-50';
 const btnGhost = 'bg-white border-2 border-pink-100 text-gray-700 px-4 py-2 rounded-2xl font-bold hover:border-primary transition-all';
 
 const ToolAdmin: React.FC<Props> = ({ user }) => {
-  const admin = user.username;
-  const [tool, setTool] = useState<ToolKind>('capcut');
-  const [tab, setTab] = useState<'keys' | 'users' | 'logs'>('keys');
+  const [configs, setConfigs] = useState<ToolConfig[]>(() => loadToolConfigs());
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const active = configs.find((c) => c.id === activeId) || null;
+  const scoped = !!active && !!active.scopes && active.scopes.length > 0;
+  const appTabs = active ? appScopeTabs(active) : [];
+
+  // Tab đang mở trong trang quản lý 1 tool: 'keys' (tool 1 app),
+  // mã app con (tool nhiều app), 'users', 'logs', 'config'.
+  const [tab, setTab] = useState('keys');
   const [connected, setConnected] = useState<boolean | null>(null);
   const [connectError, setConnectError] = useState('');
 
@@ -57,7 +69,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   const [formDays, setFormDays] = useState(365);
   const [formStartOnActivation, setFormStartOnActivation] = useState(false);
   const [formLabel, setFormLabel] = useState('');
-  const [formScope, setFormScope] = useState('all');
+  const [formScopeAll, setFormScopeAll] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createdKey, setCreatedKey] = useState<{ key: string; expire: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState('');
@@ -68,6 +80,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   const [editContact, setEditContact] = useState('');
   const [editHwid, setEditHwid] = useState('');
   const [editStatus, setEditStatus] = useState('active');
+  const [editScope, setEditScope] = useState('all');
   const [editExpireDate, setEditExpireDate] = useState('');
   const [editLabel, setEditLabel] = useState('');
   const [editNotes, setEditNotes] = useState('');
@@ -80,6 +93,32 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   const [userEmail, setUserEmail] = useState('');
   const [userNotes, setUserNotes] = useState('');
   const [savingUser, setSavingUser] = useState(false);
+
+  // Form thêm tool mới (ở lưới tool).
+  const [showAddTool, setShowAddTool] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newIcon, setNewIcon] = useState('🔧');
+  const [newDesc, setNewDesc] = useState('');
+  const [newSchema, setNewSchema] = useState('');
+  const [newPrefix, setNewPrefix] = useState('');
+  const [newUrl, setNewUrl] = useState('');
+  const [newAnon, setNewAnon] = useState('');
+  const [newService, setNewService] = useState('');
+  const [newScopes, setNewScopes] = useState('');
+  const [savingTool, setSavingTool] = useState(false);
+
+  // Form tab Cấu hình của tool đang mở.
+  const [cfgName, setCfgName] = useState('');
+  const [cfgIcon, setCfgIcon] = useState('');
+  const [cfgDesc, setCfgDesc] = useState('');
+  const [cfgUrl, setCfgUrl] = useState('');
+  const [cfgAnon, setCfgAnon] = useState('');
+  const [cfgService, setCfgService] = useState('');
+  const [cfgSchema, setCfgSchema] = useState('');
+  const [cfgPrefix, setCfgPrefix] = useState('');
+  const [cfgScopes, setCfgScopes] = useState('');
+  const [showKeys, setShowKeys] = useState(false);
+  const [testingCfg, setTestingCfg] = useState(false);
 
   // Xóa thì bấm 2 lần (không dùng popup confirm của trình duyệt):
   // lần 1 hiện "Bấm lại để xóa", lần 2 mới xóa thật, 4 giây sau tự hết.
@@ -98,72 +137,101 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
 
   const showNotice = (kind: 'ok' | 'err', text: string) => setNotice({ kind, text });
 
-  const loadLicenses = useCallback(async (t: ToolKind, search: string, status: string) => {
+  // Tab mặc định khi mở 1 tool: tab app đầu tiên (tool nhiều app)
+  // hoặc tab Key (tool 1 app).
+  const defaultTabFor = (cfg: ToolConfig): string => {
+    const tabs = appScopeTabs(cfg);
+    return tabs.length > 0 ? tabs[0].value : 'keys';
+  };
+
+  const openTool = (cfg: ToolConfig) => {
+    setActiveId(cfg.id);
+    setTab(defaultTabFor(cfg));
+    setNotice(null);
+    setCreatedKey(null);
+    setShowCreate(false);
+    setKeySearch('');
+    setKeyStatus('all');
+    setUserSearch('');
+    setLogKey('');
+    window.scrollTo({ top: 0 });
+  };
+
+  const backToGrid = () => {
+    setActiveId(null);
+    setNotice(null);
+  };
+
+  const loadLicenses = useCallback(async (cfg: ToolConfig, search: string, status: string, scope: string) => {
     setLoading(true);
     setNotice(null);
     try {
-      const data = await toolApi.listLicenses(admin, t, search, status, 250);
+      const data = await toolApi.listLicenses(cfg, search, status, 250, scope);
       setLicenses(data.rows);
     } catch (err: any) {
       showNotice('err', err?.message || 'Không tải được danh sách key.');
     } finally {
       setLoading(false);
     }
-  }, [admin]);
+  }, []);
 
-  const loadUsers = useCallback(async (t: ToolKind, search: string) => {
+  const loadUsers = useCallback(async (cfg: ToolConfig, search: string) => {
     setLoading(true);
     setNotice(null);
     try {
-      const data = await toolApi.listUsers(admin, t, search, 250);
+      const data = await toolApi.listUsers(cfg, search, 250);
       setUsers(data.rows);
     } catch (err: any) {
       showNotice('err', err?.message || 'Không tải được danh sách khách.');
     } finally {
       setLoading(false);
     }
-  }, [admin]);
+  }, []);
 
-  const loadLogs = useCallback(async (t: ToolKind, key: string) => {
+  const loadLogs = useCallback(async (cfg: ToolConfig, key: string) => {
     setLoading(true);
     setNotice(null);
     try {
-      const data = await toolApi.listLogs(admin, t, key, 200);
+      const data = await toolApi.listLogs(cfg, key, 200);
       setLogs(data.rows);
     } catch (err: any) {
       showNotice('err', err?.message || 'Không tải được nhật ký.');
     } finally {
       setLoading(false);
     }
-  }, [admin]);
+  }, []);
 
-  // Đổi tool: kiểm tra kết nối + tải lại tab đang mở.
+  const isKeysTab = (t: string) => t === 'keys' || appTabs.some((s) => s.value === t);
+
+  // Đổi tool/tab: kiểm tra kết nối + tải lại dữ liệu của tab đó.
   useEffect(() => {
+    if (!active) return;
     setConnected(null);
     setConnectError('');
     setLicenses([]);
     setUsers([]);
     setLogs([]);
     setNotice(null);
-    setCreatedKey(null);
-    toolApi.ping(admin, tool)
+    toolApi.ping(active)
       .then(() => setConnected(true))
       .catch((err: any) => {
         setConnected(false);
         setConnectError(err?.message || 'Không kết nối được.');
       });
-    if (tab === 'keys') loadLicenses(tool, '', 'all');
-    if (tab === 'users') loadUsers(tool, '');
-    if (tab === 'logs') loadLogs(tool, '');
+    if (isKeysTab(tab)) loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
+    if (tab === 'users') loadUsers(active, userSearch);
+    if (tab === 'logs') loadLogs(active, logKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool]);
+  }, [activeId, tab]);
 
-  const switchTab = (next: 'keys' | 'users' | 'logs') => {
+  const switchTab = (next: string) => {
+    if (!active) return;
     setTab(next);
     setNotice(null);
-    if (next === 'keys') loadLicenses(tool, keySearch, keyStatus);
-    if (next === 'users') loadUsers(tool, userSearch);
-    if (next === 'logs') loadLogs(tool, logKey);
+    if (next === 'users') loadUsers(active, userSearch);
+    else if (next === 'logs') loadLogs(active, logKey);
+    else if (next === 'config') loadConfigForm(active);
+    else loadLicenses(active, keySearch, keyStatus, next === 'keys' ? '' : next);
   };
 
   const copyText = async (text: string) => {
@@ -179,6 +247,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   // --- Tạo key ---
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!active) return;
     if (!formName.trim() || !formContact.trim()) {
       showNotice('err', 'Nhập đủ tên khách và liên hệ (Zalo/SĐT).');
       return;
@@ -186,7 +255,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setCreating(true);
     setNotice(null);
     try {
-      const data = await toolApi.createLicense(admin, tool, {
+      const data = await toolApi.createLicense(active, {
         hwid: formHwid.trim() || 'AUTO',
         customer_name: formName.trim(),
         customer_contact: formContact.trim(),
@@ -195,11 +264,11 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
         custom_days: formPlan === 'custom' ? Number(formDays) || 0 : 0,
         start_on_activation: formStartOnActivation,
         display_label: formLabel.trim(),
-        app_scope: tool === 'gpm' ? formScope : undefined,
+        app_scope: scoped ? (formScopeAll ? 'all' : tab === 'keys' ? 'all' : tab) : undefined,
       });
       setCreatedKey({ key: data.row.license_key, expire: data.expire_date_str });
       showNotice('ok', 'Đã tạo key mới, key đã lưu vào database.');
-      loadLicenses(tool, keySearch, keyStatus);
+      loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
       showNotice('err', err?.message || 'Tạo key thất bại.');
     } finally {
@@ -216,18 +285,19 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setFormDays(365);
     setFormStartOnActivation(false);
     setFormLabel('');
-    setFormScope('all');
+    setFormScopeAll(false);
     setCreatedKey(null);
   };
 
   const startCreateForUser = (u: ToolUser) => {
+    if (!active) return;
     setFormName(u.full_name || '');
     setFormContact(u.contact || '');
     setFormNotes(u.notes || '');
     setCreatedKey(null);
     setShowCreate(true);
-    setTab('keys');
-    loadLicenses(tool, keySearch, keyStatus);
+    setTab(defaultTabFor(active));
+    loadLicenses(active, keySearch, keyStatus, defaultTabFor(active) === 'keys' ? '' : defaultTabFor(active));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -238,13 +308,14 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setEditContact(row.customer_contact || '');
     setEditHwid(row.hwid || 'AUTO');
     setEditStatus(row.status || 'active');
+    setEditScope(row.app_scope || 'all');
     setEditExpireDate(row.expires_at ? row.expires_at.slice(0, 10) : '');
     setEditLabel(row.display_label || '');
     setEditNotes(row.notes || '');
   };
 
   const handleSaveEditKey = async () => {
-    if (!editKey) return;
+    if (!editKey || !active) return;
     setSavingEdit(true);
     setNotice(null);
     try {
@@ -257,10 +328,11 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
         notes: editNotes.trim(),
         expires_at: editExpireDate ? new Date(editExpireDate + 'T00:00:00Z').toISOString() : null,
       };
-      await toolApi.updateLicense(admin, tool, editKey.license_key, updates);
+      if (scoped) updates.app_scope = editScope;
+      await toolApi.updateLicense(active, editKey.license_key, updates);
       setEditKey(null);
       showNotice('ok', 'Đã lưu key.');
-      loadLicenses(tool, keySearch, keyStatus);
+      loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
       showNotice('err', err?.message || 'Lưu key thất bại.');
     } finally {
@@ -269,16 +341,16 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   };
 
   const handleExtend = async (addDays: number, lifetime = false) => {
-    if (!editKey) return;
+    if (!editKey || !active) return;
     setSavingEdit(true);
     setNotice(null);
     try {
-      const data = await toolApi.extendLicense(admin, tool, editKey.license_key, addDays, lifetime);
+      const data = await toolApi.extendLicense(active, editKey.license_key, addDays, lifetime);
       setEditKey(data.row);
       setEditExpireDate(data.row.expires_at ? data.row.expires_at.slice(0, 10) : '');
       setEditLabel(data.row.display_label || '');
       showNotice('ok', lifetime ? 'Đã gia hạn key thành vĩnh viễn.' : `Đã gia hạn key thêm ${addDays} ngày.`);
-      loadLicenses(tool, keySearch, keyStatus);
+      loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
       showNotice('err', err?.message || 'Gia hạn thất bại.');
     } finally {
@@ -287,28 +359,31 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   };
 
   const handleSetStatus = async (row: ToolLicense, status: 'active' | 'paused' | 'revoked') => {
+    if (!active) return;
     setNotice(null);
     try {
-      await toolApi.setLicenseStatus(admin, tool, row.license_key, status);
+      await toolApi.setLicenseStatus(active, row.license_key, status);
       showNotice('ok', `Đã đổi trạng thái key thành ${licenseStatusMeta(status).text}.`);
-      loadLicenses(tool, keySearch, keyStatus);
+      loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
       showNotice('err', err?.message || 'Đổi trạng thái thất bại.');
     }
   };
 
   const handleResetHwid = async (row: ToolLicense) => {
+    if (!active) return;
     setNotice(null);
     try {
-      await toolApi.resetHwid(admin, tool, row.license_key);
+      await toolApi.resetHwid(active, row.license_key);
       showNotice('ok', 'Đã reset mã máy về AUTO, key dùng được trên máy mới.');
-      loadLicenses(tool, keySearch, keyStatus);
+      loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
       showNotice('err', err?.message || 'Reset mã máy thất bại.');
     }
   };
 
   const handleDeleteLicense = async (row: ToolLicense) => {
+    if (!active) return;
     if (armedDelete !== row.license_key) {
       armDelete(row.license_key);
       return;
@@ -316,9 +391,9 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setArmedDelete('');
     setNotice(null);
     try {
-      await toolApi.deleteLicense(admin, tool, row.license_key);
+      await toolApi.deleteLicense(active, row.license_key);
       showNotice('ok', 'Đã xóa key.');
-      loadLicenses(tool, keySearch, keyStatus);
+      loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
       showNotice('err', err?.message || 'Xóa key thất bại.');
     }
@@ -341,6 +416,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   };
 
   const handleSaveUser = async () => {
+    if (!active) return;
     if (!userName.trim() || !userContact.trim()) {
       showNotice('err', 'Nhập đủ tên khách và liên hệ.');
       return;
@@ -349,14 +425,14 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setNotice(null);
     try {
       if (editUser === 'new') {
-        await toolApi.createUser(admin, tool, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
+        await toolApi.createUser(active, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
         showNotice('ok', 'Đã thêm khách mới.');
       } else if (editUser) {
-        await toolApi.updateUser(admin, tool, editUser.id, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
+        await toolApi.updateUser(active, editUser.id, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
         showNotice('ok', 'Đã lưu thông tin khách.');
       }
       setEditUser(null);
-      loadUsers(tool, userSearch);
+      loadUsers(active, userSearch);
     } catch (err: any) {
       showNotice('err', err?.message || 'Lưu khách thất bại.');
     } finally {
@@ -365,17 +441,19 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   };
 
   const handleToggleUserBlock = async (u: ToolUser) => {
+    if (!active) return;
     setNotice(null);
     try {
-      await toolApi.updateUser(admin, tool, u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' });
+      await toolApi.updateUser(active, u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' });
       showNotice('ok', u.status === 'blocked' ? 'Đã mở khóa khách.' : 'Đã khóa khách (mọi key của khách này đều bị từ chối).');
-      loadUsers(tool, userSearch);
+      loadUsers(active, userSearch);
     } catch (err: any) {
       showNotice('err', err?.message || 'Đổi trạng thái khách thất bại.');
     }
   };
 
   const handleDeleteUser = async (u: ToolUser) => {
+    if (!active) return;
     if (armedDelete !== u.id) {
       armDelete(u.id);
       return;
@@ -383,18 +461,140 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setArmedDelete('');
     setNotice(null);
     try {
-      await toolApi.deleteUser(admin, tool, u.id);
+      await toolApi.deleteUser(active, u.id);
       showNotice('ok', 'Đã xóa khách.');
-      loadUsers(tool, userSearch);
+      loadUsers(active, userSearch);
     } catch (err: any) {
       showNotice('err', err?.message || 'Xóa khách thất bại.');
     }
   };
 
   const openLogsForKey = (key: string) => {
+    if (!active) return;
     setLogKey(key);
     setTab('logs');
-    loadLogs(tool, key);
+    loadLogs(active, key);
+  };
+
+  // --- Cấu hình tool ---
+  const loadConfigForm = (cfg: ToolConfig) => {
+    setCfgName(cfg.name);
+    setCfgIcon(cfg.icon);
+    setCfgDesc(cfg.desc);
+    setCfgUrl(cfg.supabaseUrl);
+    setCfgAnon(cfg.anonKey);
+    setCfgService(cfg.serviceKey);
+    setCfgSchema(cfg.schema);
+    setCfgPrefix(cfg.keyPrefix);
+    setCfgScopes(scopesToText(cfg.scopes));
+  };
+
+  const draftConfigFromForm = (base: ToolConfig): ToolConfig => ({
+    ...base,
+    name: cfgName.trim() || base.name,
+    icon: cfgIcon.trim() || '🔧',
+    desc: cfgDesc.trim(),
+    supabaseUrl: cfgUrl.trim().replace(/\/$/, ''),
+    anonKey: cfgAnon.trim(),
+    serviceKey: cfgService.trim(),
+    schema: cfgSchema.trim() || base.schema,
+    keyPrefix: cfgPrefix.trim().toUpperCase() || base.keyPrefix,
+    scopes: parseScopesText(cfgScopes, cfgPrefix.trim().toUpperCase() || base.keyPrefix),
+  });
+
+  const handleSaveConfig = async () => {
+    if (!active) return;
+    if (!cfgUrl.trim() || !cfgService.trim()) {
+      showNotice('err', 'Nhập đủ Supabase URL và Service Role Key rồi mới lưu.');
+      return;
+    }
+    const next = draftConfigFromForm(active);
+    const list = configs.map((c) => (c.id === active.id ? next : c));
+    setConfigs(list);
+    saveToolConfigs(list);
+    setConnected(null);
+    showNotice('ok', 'Đã lưu cấu hình. Đang kiểm tra kết nối…');
+    try {
+      await toolApi.ping(next);
+      setConnected(true);
+      showNotice('ok', 'Đã lưu cấu hình, kết nối Supabase thành công.');
+    } catch (err: any) {
+      setConnected(false);
+      setConnectError(err?.message || 'Không kết nối được.');
+      showNotice('err', err?.message || 'Lưu rồi nhưng không kết nối được, bạn kiểm tra lại URL/key.');
+    }
+  };
+
+  const handleTestConfig = async () => {
+    if (!active) return;
+    if (!cfgUrl.trim() || !cfgService.trim()) {
+      showNotice('err', 'Nhập đủ Supabase URL và Service Role Key rồi mới test.');
+      return;
+    }
+    setTestingCfg(true);
+    setNotice(null);
+    try {
+      await toolApi.ping(draftConfigFromForm(active));
+      showNotice('ok', 'Kết nối Supabase thành công.');
+    } catch (err: any) {
+      showNotice('err', err?.message || 'Kết nối thất bại.');
+    } finally {
+      setTestingCfg(false);
+    }
+  };
+
+  const handleDeleteTool = () => {
+    if (!active) return;
+    if (armedDelete !== active.id) {
+      armDelete(active.id);
+      return;
+    }
+    setArmedDelete('');
+    const list = configs.filter((c) => c.id !== active.id);
+    setConfigs(list);
+    saveToolConfigs(list);
+    backToGrid();
+  };
+
+  // --- Thêm tool mới ---
+  const handleAddTool = async () => {
+    if (!newName.trim() || !newSchema.trim() || !newPrefix.trim()) {
+      showNotice('err', 'Nhập đủ tên tool, schema và tiền tố key.');
+      return;
+    }
+    let id = slugifyId(newName);
+    if (configs.some((c) => c.id === id)) id = `${id}-${Date.now()}`;
+    const scopes = parseScopesText(newScopes, newPrefix.trim().toUpperCase());
+    const cfg: ToolConfig = {
+      id,
+      name: newName.trim(),
+      desc: newDesc.trim(),
+      icon: newIcon.trim() || '🔧',
+      supabaseUrl: newUrl.trim().replace(/\/$/, ''),
+      anonKey: newAnon.trim(),
+      serviceKey: newService.trim(),
+      schema: newSchema.trim(),
+      keyPrefix: newPrefix.trim().toUpperCase(),
+      scopes: scopes.length > 0 ? scopes : undefined,
+    };
+    const list = [...configs, cfg];
+    setConfigs(list);
+    saveToolConfigs(list);
+    setShowAddTool(false);
+    setNewName('');
+    setNewIcon('🔧');
+    setNewDesc('');
+    setNewSchema('');
+    setNewPrefix('');
+    setNewUrl('');
+    setNewAnon('');
+    setNewService('');
+    setNewScopes('');
+    setNotice(null);
+    openTool(cfg);
+    setTab('config');
+    loadConfigForm(cfg);
+    showNotice('ok', 'Đã thêm tool mới. Bạn nhập nốt URL + key Supabase ở tab Cấu hình rồi bấm Lưu.');
   };
 
   const stats = {
@@ -413,14 +613,120 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     return 'bg-gray-100 text-gray-600';
   };
 
+  // ================= LƯỚI TOOL =================
+  if (!active) {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6">
+          <h1 className="text-2xl font-cute font-bold text-gray-800">🔧 Quản lý Tool</h1>
+          <p className="text-gray-400 text-sm mt-1">Nhấn vào tool nào thì mở trang quản lý của tool đó (cấp key, quản lý khách, xem nhật ký). Phần mở khóa app vẫn chạy bằng tool trên máy khách như cũ.</p>
+        </div>
+
+        {notice && (
+          <div className={`rounded-2xl px-4 py-3 text-sm font-bold border ${notice.kind === 'ok' ? 'bg-green-50 text-green-700 border-green-100' : 'bg-red-50 text-red-600 border-red-100'}`}>
+            {notice.kind === 'ok' ? '✅ ' : '❌ '}{notice.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {configs.map((cfg) => {
+            const ok = isToolConfigured(cfg);
+            return (
+              <button
+                key={cfg.id}
+                onClick={() => openTool(cfg)}
+                className="text-left bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 hover:border-primary hover:shadow-lg transition-all"
+              >
+                <div className="text-4xl mb-3">{cfg.icon}</div>
+                <div className="text-lg font-bold text-gray-800">{cfg.name}</div>
+                <div className="text-sm text-gray-400 mt-1">{cfg.desc}</div>
+                <div className="mt-4">
+                  {ok
+                    ? <span className="bg-green-100 text-green-700 px-3 py-1.5 rounded-full text-xs font-bold">🟢 Đã cấu hình — bấm để quản lý</span>
+                    : <span className="bg-yellow-100 text-yellow-700 px-3 py-1.5 rounded-full text-xs font-bold">🟡 Chưa nhập Supabase — bấm để cấu hình</span>}
+                </div>
+              </button>
+            );
+          })}
+
+          {/* Thẻ thêm tool mới */}
+          <button
+            onClick={() => setShowAddTool(!showAddTool)}
+            className="text-left bg-white rounded-[28px] border-2 border-dashed border-pink-200 shadow p-6 hover:border-primary transition-all"
+          >
+            <div className="text-4xl mb-3">＋</div>
+            <div className="text-lg font-bold text-gray-800">Thêm tool mới</div>
+            <div className="text-sm text-gray-400 mt-1">Tool mới phải dùng database cùng dạng (3 bảng users / licenses / logs trong 1 schema Supabase).</div>
+          </button>
+        </div>
+
+        {showAddTool && (
+          <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 space-y-4">
+            <h3 className="font-cute font-bold text-lg text-gray-800">＋ Thêm tool mới</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Tên tool *</label>
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="VD: Tool Kích Hoạt Canva Pro" className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Icon (emoji)</label>
+                <input value={newIcon} onChange={(e) => setNewIcon(e.target.value)} className={inputCls} />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-bold text-gray-700 mb-1">Mô tả ngắn</label>
+                <input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Schema Supabase * (tên 3 bảng sẽ là &lt;schema&gt;_users / _licenses / _logs)</label>
+                <input value={newSchema} onChange={(e) => setNewSchema(e.target.value)} placeholder="VD: canva" className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Tiền tố key * (VD: NHC, GPM)</label>
+                <input value={newPrefix} onChange={(e) => setNewPrefix(e.target.value.toUpperCase())} className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Supabase URL</label>
+                <input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://xxx.supabase.co" className={inputCls} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Anon Key</label>
+                <input value={newAnon} onChange={(e) => setNewAnon(e.target.value)} className={inputCls} />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-bold text-gray-700 mb-1">Service Role Key (cần để quản lý key, chỉ lưu trong trình duyệt của bạn)</label>
+                <input value={newService} onChange={(e) => setNewService(e.target.value)} className={inputCls} />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-bold text-gray-700 mb-1">Các app con (không bắt buộc — chỉ tool có nhiều app như GPM mới cần). Mỗi dòng: mã | Tên hiển thị | Tiền tố key</label>
+                <textarea
+                  value={newScopes}
+                  onChange={(e) => setNewScopes(e.target.value)}
+                  rows={3}
+                  placeholder={'all | Dùng chung tất cả app | GPM\ngpm302 | GPM 3.0.2 | GPM\nadspower | AdsPower Global | ADS'}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={handleAddTool} disabled={savingTool} className={btnPrimary}>Lưu tool mới</button>
+              <button onClick={() => setShowAddTool(false)} className={btnGhost}>Đóng</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ================= TRANG QUẢN LÝ 1 TOOL =================
+  const configured = isToolConfigured(active);
   return (
     <div className="space-y-6">
-      {/* Tiêu đề + trạng thái kết nối */}
       <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6">
+        <button onClick={backToGrid} className="text-sm font-bold text-gray-400 hover:text-primary mb-3">⬅️ Quay lại danh sách tool</button>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-cute font-bold text-gray-800">🔧 Quản lý Tool</h1>
-            <p className="text-gray-400 text-sm mt-1">Cấp key, quản lý khách và xem nhật ký kích hoạt cho CapCut Pro và GPM / AdsPower. Phần mở khóa app vẫn chạy bằng tool trên máy khách như cũ.</p>
+            <h1 className="text-2xl font-cute font-bold text-gray-800">{active.icon} {active.name}</h1>
+            <p className="text-gray-400 text-sm mt-1">{active.desc}</p>
           </div>
           <div className="text-sm font-bold">
             {connected === null && <span className="bg-yellow-100 text-yellow-700 px-3 py-1.5 rounded-full">🟡 Đang kiểm tra kết nối…</span>}
@@ -430,23 +736,9 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
         </div>
         {connected === false && (
           <p className="mt-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-2xl px-4 py-3">
-            Không kết nối được tới database của tool: {connectError} Bạn kiểm tra lại Environment Variables TOOL_SUPABASE_URL và TOOL_SUPABASE_SERVICE_KEY trên Vercel rồi deploy lại.
+            Không kết nối được tới database của tool: {connectError} Bạn mở tab Cấu hình kiểm tra lại URL/key rồi bấm Lưu.
           </p>
         )}
-        {/* Chọn tool */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
-          {(Object.keys(TOOLS_META) as ToolKind[]).map((k) => (
-            <button
-              key={k}
-              onClick={() => setTool(k)}
-              className={`text-left px-5 py-4 rounded-3xl border-2 transition-all ${tool === k ? 'border-primary bg-pink-50 shadow-md' : 'border-pink-100 bg-white hover:border-pink-200'}`}
-            >
-              <div className="text-lg font-bold text-gray-800">{TOOLS_META[k].icon} {TOOLS_META[k].name}</div>
-              <div className="text-sm text-gray-400 mt-0.5">{TOOLS_META[k].desc}</div>
-            </button>
-          ))}
-        </div>
-        {/* Thống kê key */}
         <div className="flex flex-wrap gap-2 mt-5 text-sm font-bold">
           <span className="bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full">Tổng: {stats.total}</span>
           <span className="bg-green-100 text-green-700 px-3 py-1.5 rounded-full">Đang dùng: {stats.active}</span>
@@ -454,54 +746,89 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
           <span className="bg-red-100 text-red-700 px-3 py-1.5 rounded-full">Thu hồi: {stats.revoked}</span>
           <span className="bg-gray-200 text-gray-600 px-3 py-1.5 rounded-full">Hết hạn: {stats.expired}</span>
         </div>
-        {/* Tab */}
-        <div className="flex gap-2 mt-5">
-          {([['keys', '🔑 Key bản quyền'], ['users', '👥 Khách hàng'], ['logs', '📜 Nhật ký']] as const).map(([v, label]) => (
+        {/* Tab: tool nhiều app thì mỗi app 1 tab, rồi Users/Logs/Cấu hình */}
+        <div className="flex flex-wrap gap-2 mt-5">
+          {scoped ? (
+            appTabs.map((s) => (
+              <button
+                key={s.value}
+                onClick={() => switchTab(s.value)}
+                className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === s.value ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
+              >
+                🚀 {s.label}
+              </button>
+            ))
+          ) : (
             <button
-              key={v}
-              onClick={() => switchTab(v)}
-              className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === v ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
+              onClick={() => switchTab('keys')}
+              className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === 'keys' ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
             >
-              {label}
+              🔑 Key bản quyền
             </button>
-          ))}
+          )}
+          <button
+            onClick={() => switchTab('users')}
+            className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === 'users' ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
+          >
+            👥 Khách hàng
+          </button>
+          <button
+            onClick={() => switchTab('logs')}
+            className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === 'logs' ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
+          >
+            📜 Nhật ký
+          </button>
+          <button
+            onClick={() => switchTab('config')}
+            className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === 'config' ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
+          >
+            ☁️ Cấu hình
+          </button>
         </div>
       </div>
 
-      {/* Thông báo (không dùng popup trình duyệt) */}
       {notice && (
         <div className={`rounded-2xl px-4 py-3 text-sm font-bold border ${notice.kind === 'ok' ? 'bg-green-50 text-green-700 border-green-100' : 'bg-red-50 text-red-600 border-red-100'}`}>
           {notice.kind === 'ok' ? '✅ ' : '❌ '}{notice.text}
         </div>
       )}
 
-      {/* ============ TAB KEY ============ */}
-      {tab === 'keys' && (
+      {/* Chưa cấu hình thì nhắc nhập Supabase thay vì hiện bảng trống */}
+      {!configured && tab !== 'config' && (
+        <div className="bg-yellow-50 border-2 border-yellow-100 rounded-[28px] p-6 text-center">
+          <div className="text-4xl mb-3">⚙️</div>
+          <p className="font-bold text-yellow-700">Tool này chưa nhập cấu hình Supabase.</p>
+          <p className="text-sm text-yellow-600 mt-1">Bạn nhập URL + key Supabase của tool này 1 lần là dùng được (giống tab Cấu Hình Supabase ở tool PC).</p>
+          <button onClick={() => switchTab('config')} className={`${btnPrimary} mt-4`}>Mở tab Cấu hình</button>
+        </div>
+      )}
+
+      {/* ============ TAB KEY (hoặc tab 1 app con) ============ */}
+      {configured && isKeysTab(tab) && (
         <div className="space-y-4">
           <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6">
             <div className="flex flex-wrap items-center gap-3">
               <input
                 value={keySearch}
                 onChange={(e) => setKeySearch(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') loadLicenses(tool, keySearch, keyStatus); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab); }}
                 placeholder="Tìm key, mã máy, tên khách, liên hệ, ghi chú…"
                 className={`${inputCls} flex-1 min-w-[220px]`}
               />
-              <select value={keyStatus} onChange={(e) => { setKeyStatus(e.target.value); loadLicenses(tool, keySearch, e.target.value); }} className={`${inputCls} w-auto`}>
+              <select value={keyStatus} onChange={(e) => { setKeyStatus(e.target.value); loadLicenses(active, keySearch, e.target.value, tab === 'keys' ? '' : tab); }} className={`${inputCls} w-auto`}>
                 <option value="all">Tất cả trạng thái</option>
                 <option value="active">Đang dùng</option>
                 <option value="paused">Tạm dừng</option>
                 <option value="revoked">Đã thu hồi</option>
                 <option value="expired">Hết hạn</option>
               </select>
-              <button onClick={() => loadLicenses(tool, keySearch, keyStatus)} className={btnPrimary}>Tìm</button>
+              <button onClick={() => loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab)} className={btnPrimary}>Tìm</button>
               <button onClick={() => { setShowCreate(!showCreate); setCreatedKey(null); }} className={btnPrimary}>＋ Tạo key mới</button>
             </div>
 
-            {/* Form tạo key */}
             {showCreate && (
               <form onSubmit={handleCreate} className="mt-6 border-t-2 border-pink-50 pt-6 space-y-4">
-                <h3 className="font-cute font-bold text-lg text-gray-800">🔑 Tạo mã bản quyền mới</h3>
+                <h3 className="font-cute font-bold text-lg text-gray-800">🔑 Tạo mã bản quyền mới{scoped ? ` — ${scopeLabel(active, tab)}` : ''}</h3>
                 {createdKey && (
                   <div className="bg-green-50 border border-green-100 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3">
                     <span className="font-bold text-green-700">Key mới: <span className="font-mono">{createdKey.key}</span> (Hạn: {createdKey.expire})</span>
@@ -516,12 +843,12 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                     <label className="block text-sm font-bold text-gray-700 mb-1">Mã máy khách (HWID)</label>
                     <input value={formHwid} onChange={(e) => setFormHwid(e.target.value)} placeholder="AUTO = máy nào kích hoạt trước thì khóa vào máy đó" className={inputCls} />
                   </div>
-                  {tool === 'gpm' && (
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-1">Phần mềm áp dụng</label>
-                      <select value={formScope} onChange={(e) => setFormScope(e.target.value)} className={inputCls}>
-                        {GPM_SCOPES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                      </select>
+                  {scoped && (
+                    <div className="flex items-end pb-2">
+                      <label className="flex items-center gap-2 text-sm font-bold text-gray-700 cursor-pointer">
+                        <input type="checkbox" checked={formScopeAll} onChange={(e) => setFormScopeAll(e.target.checked)} className="w-4 h-4 accent-pink-500" />
+                        Cho phép Key dùng chung tất cả App
+                      </label>
                     </div>
                   )}
                   <div>
@@ -566,12 +893,11 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                   <label className="block text-sm font-bold text-gray-700 mb-1">Chữ hiển thị trên phần mềm khi kích hoạt (để trống = tự điền theo gói)</label>
                   <input value={formLabel} onChange={(e) => setFormLabel(e.target.value)} placeholder="VD: Pro vĩnh viễn" className={inputCls} />
                 </div>
-                <button type="submit" disabled={creating} className={btnPrimary}>{creating ? 'Đang tạo…' : '🔑 Tạo key & lưu vào database'}</button>
+                <button type="submit" disabled={creating} className={btnPrimary}>{creating ? 'Đang tạo…' : `🔑 Tạo key${scoped ? ` ${scopeLabel(active, tab)}` : ''} & lưu vào database`}</button>
               </form>
             )}
           </div>
 
-          {/* Bảng key */}
           <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow overflow-x-auto">
             {loading ? (
               <p className="p-6 text-gray-400 font-bold">Đang tải…</p>
@@ -582,7 +908,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                 <thead>
                   <tr className="text-left text-gray-400 border-b-2 border-pink-50">
                     <th className="px-4 py-3">Mã bản quyền</th>
-                    {tool === 'gpm' && <th className="px-4 py-3">Phạm vi</th>}
+                    {scoped && <th className="px-4 py-3">Phạm vi</th>}
                     <th className="px-4 py-3">Khách hàng</th>
                     <th className="px-4 py-3">Mã máy</th>
                     <th className="px-4 py-3">Gói</th>
@@ -604,7 +930,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                           </button>
                           <div className="text-xs text-gray-400 truncate max-w-[220px]">{row.display_label || ''}</div>
                         </td>
-                        {tool === 'gpm' && <td className="px-4 py-3 text-gray-600">{scopeLabel(row.app_scope)}</td>}
+                        {scoped && <td className="px-4 py-3 text-gray-600">{scopeLabel(active, row.app_scope)}</td>}
                         <td className="px-4 py-3">
                           <div className="font-bold text-gray-800">{row.customer_name || '—'}</div>
                           <div className="text-xs text-gray-400">{row.customer_contact || ''}</div>
@@ -616,12 +942,13 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                         <td className="px-4 py-3 text-gray-600">{row.activation_count ?? 0} lần</td>
                         <td className="px-4 py-3">
                           <div className="flex flex-wrap gap-1.5">
-                            <button onClick={() => openEditKey(row)} className="px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-600 text-xs font-bold hover:bg-blue-100">Sửa / Gia hạn</button>
-                            <button onClick={() => handleResetHwid(row)} className="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-600 text-xs font-bold hover:bg-gray-200">Reset máy</button>
+                            <button onClick={() => openEditKey(row)} className="px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-600 text-xs font-bold hover:bg-blue-100">Gia hạn / Sửa</button>
+                            <button onClick={() => handleResetHwid(row)} className="px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-600 text-xs font-bold hover:bg-gray-200">Reset HWID</button>
+                            {row.status !== 'active' && <button onClick={() => handleSetStatus(row, 'active')} className="px-2.5 py-1.5 rounded-xl bg-green-50 text-green-700 text-xs font-bold hover:bg-green-100">Mở khóa</button>}
                             {row.status === 'active' && <button onClick={() => handleSetStatus(row, 'paused')} className="px-2.5 py-1.5 rounded-xl bg-yellow-50 text-yellow-700 text-xs font-bold hover:bg-yellow-100">Tạm dừng</button>}
-                            {row.status === 'paused' && <button onClick={() => handleSetStatus(row, 'active')} className="px-2.5 py-1.5 rounded-xl bg-green-50 text-green-700 text-xs font-bold hover:bg-green-100">Mở lại</button>}
-                            {row.status !== 'revoked' && <button onClick={() => handleSetStatus(row, 'revoked')} className="px-2.5 py-1.5 rounded-xl bg-orange-50 text-orange-700 text-xs font-bold hover:bg-orange-100">Thu hồi</button>}
-                            <button onClick={() => openLogsForKey(row.license_key)} className="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-600 text-xs font-bold hover:bg-purple-100">Xem log</button>
+                            {row.status !== 'revoked' && <button onClick={() => handleSetStatus(row, 'revoked')} className="px-2.5 py-1.5 rounded-xl bg-orange-50 text-orange-700 text-xs font-bold hover:bg-orange-100">Thu hồi / Ban</button>}
+                            <button onClick={() => copyText(row.license_key)} className="px-2.5 py-1.5 rounded-xl bg-teal-50 text-teal-700 text-xs font-bold hover:bg-teal-100">Copy Key</button>
+                            <button onClick={() => openLogsForKey(row.license_key)} className="px-2.5 py-1.5 rounded-xl bg-purple-50 text-purple-600 text-xs font-bold hover:bg-purple-100">Xem Log</button>
                             <button onClick={() => handleDeleteLicense(row)} className={`px-2.5 py-1.5 rounded-xl text-xs font-bold ${armedDelete === row.license_key ? 'bg-red-600 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'}`}>
                               {armedDelete === row.license_key ? 'Bấm lại để xóa' : 'Xóa'}
                             </button>
@@ -638,17 +965,17 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
       )}
 
       {/* ============ TAB KHÁCH ============ */}
-      {tab === 'users' && (
+      {configured && tab === 'users' && (
         <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <input
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') loadUsers(tool, userSearch); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') loadUsers(active, userSearch); }}
               placeholder="Tìm khách theo tên, liên hệ, email, ghi chú…"
               className={`${inputCls} flex-1 min-w-[220px]`}
             />
-            <button onClick={() => loadUsers(tool, userSearch)} className={btnPrimary}>Tìm</button>
+            <button onClick={() => loadUsers(active, userSearch)} className={btnPrimary}>Tìm</button>
             <button onClick={() => openEditUser('new')} className={btnPrimary}>＋ Thêm khách hàng</button>
           </div>
           {loading ? (
@@ -702,18 +1029,18 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
       )}
 
       {/* ============ TAB LOG ============ */}
-      {tab === 'logs' && (
+      {configured && tab === 'logs' && (
         <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <input
               value={logKey}
               onChange={(e) => setLogKey(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') loadLogs(tool, logKey); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') loadLogs(active, logKey); }}
               placeholder="Lọc theo mã bản quyền (để trống = xem tất cả)…"
               className={`${inputCls} flex-1 min-w-[220px]`}
             />
-            <button onClick={() => loadLogs(tool, logKey)} className={btnPrimary}>Tải nhật ký</button>
-            {logKey && <button onClick={() => { setLogKey(''); loadLogs(tool, ''); }} className={btnGhost}>Xem tất cả</button>}
+            <button onClick={() => loadLogs(active, logKey)} className={btnPrimary}>Tải nhật ký</button>
+            {logKey && <button onClick={() => { setLogKey(''); loadLogs(active, ''); }} className={btnGhost}>Xem tất cả</button>}
           </div>
           {loading ? (
             <p className="text-gray-400 font-bold">Đang tải…</p>
@@ -750,6 +1077,70 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
         </div>
       )}
 
+      {/* ============ TAB CẤU HÌNH ============ */}
+      {tab === 'config' && (
+        <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 space-y-4">
+          <h3 className="font-cute font-bold text-lg text-gray-800">☁️ Cấu hình Supabase — {active.name}</h3>
+          <p className="text-sm text-gray-400">Nhập URL + key Supabase của tool này 1 lần là dùng được (giống tab Cấu Hình Supabase ở tool PC). Key chỉ lưu trong trình duyệt của bạn, không nằm trong code web.</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Tên tool</label>
+              <input value={cfgName} onChange={(e) => setCfgName(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Icon (emoji)</label>
+              <input value={cfgIcon} onChange={(e) => setCfgIcon(e.target.value)} className={inputCls} />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-1">Mô tả ngắn</label>
+              <input value={cfgDesc} onChange={(e) => setCfgDesc(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Supabase URL *</label>
+              <input value={cfgUrl} onChange={(e) => setCfgUrl(e.target.value)} placeholder="https://xxx.supabase.co" className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Schema * (3 bảng &lt;schema&gt;_users / _licenses / _logs)</label>
+              <input value={cfgSchema} onChange={(e) => setCfgSchema(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Anon Key</label>
+              <input value={cfgAnon} onChange={(e) => setCfgAnon(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Tiền tố key * (VD: NHC)</label>
+              <input value={cfgPrefix} onChange={(e) => setCfgPrefix(e.target.value.toUpperCase())} className={inputCls} />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-1">Service Role Key * (cần để quản lý key)</label>
+              <div className="flex gap-2">
+                <input type={showKeys ? 'text' : 'password'} value={cfgService} onChange={(e) => setCfgService(e.target.value)} className={inputCls} />
+                <button type="button" onClick={() => setShowKeys(!showKeys)} className={btnGhost}>{showKeys ? 'Ẩn' : 'Hiện'}</button>
+              </div>
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-sm font-bold text-gray-700 mb-1">Các app con (không bắt buộc — chỉ tool có nhiều app như GPM mới cần). Mỗi dòng: mã | Tên hiển thị | Tiền tố key</label>
+              <textarea
+                value={cfgScopes}
+                onChange={(e) => setCfgScopes(e.target.value)}
+                rows={4}
+                className={inputCls}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={handleSaveConfig} className={btnPrimary}>💾 Lưu cấu hình & kiểm tra kết nối</button>
+            <button onClick={handleTestConfig} disabled={testingCfg} className={btnGhost}>{testingCfg ? 'Đang test…' : '🔌 Test kết nối'}</button>
+            <button
+              onClick={handleDeleteTool}
+              className={`px-5 py-2.5 rounded-2xl font-bold shadow-lg transition-all ${armedDelete === active.id ? 'bg-red-600 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'}`}
+            >
+              {armedDelete === active.id ? 'Bấm lại để xóa tool này' : '🗑️ Xóa tool này'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ============ DIALOG SỬA KEY ============ */}
       {editKey && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setEditKey(null)}>
@@ -779,6 +1170,14 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                   </select>
                 </div>
               </div>
+              {scoped && (
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">Phần mềm áp dụng</label>
+                  <select value={editScope} onChange={(e) => setEditScope(e.target.value)} className={inputCls}>
+                    {active.scopes!.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-bold text-gray-700 mb-1">Ngày hết hạn (để trống = vĩnh viễn)</label>
                 <input type="date" value={editExpireDate} onChange={(e) => setEditExpireDate(e.target.value)} className={inputCls} />
