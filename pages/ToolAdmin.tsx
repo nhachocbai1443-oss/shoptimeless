@@ -705,7 +705,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                   value={newScopes}
                   onChange={(e) => setNewScopes(e.target.value)}
                   rows={3}
-                  placeholder={'all | Dùng chung tất cả app | GPM\ngpm302 | GPM 3.0.2 | GPM\nadspower | AdsPower Global | ADS'}
+                  placeholder={'all | Dùng chung tất cả app | GPM\ngpm517 | GPM Global 5.1.7 | GPM\nadspower | AdsPower Global | ADS\ngpm302 | GPM 3.0.2 | GPM'}
                   className={inputCls}
                 />
               </div>

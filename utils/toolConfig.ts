@@ -70,9 +70,9 @@ const SEED: ToolConfig[] = [
     keyPrefix: 'GPM',
     scopes: [
       { value: 'all', label: 'Dùng chung tất cả app', prefix: 'GPM' },
-      { value: 'gpm302', label: 'GPM 3.0.2', prefix: 'GPM' },
       { value: 'gpm517', label: 'GPM Global 5.1.7', prefix: 'GPM' },
       { value: 'adspower', label: 'AdsPower Global', prefix: 'ADS' },
+      { value: 'gpm302', label: 'GPM 3.0.2', prefix: 'GPM' },
     ],
   },
 ];
@@ -94,7 +94,29 @@ export function loadToolConfigs(): ToolConfig[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return SEED.map((s) => ({ ...s }));
     const list = parsed.filter(isValidConfig);
-    return list.length > 0 ? list : SEED.map((s) => ({ ...s }));
+    if (list.length > 0) {
+      // Migrate 1 lần: tool GPM lưu từ trước có thứ tự tab cũ
+      // [all, gpm302, gpm517, adspower] → đổi thành [all, gpm517,
+      // adspower, gpm302] (5.1.7 + AdsPower lên đầu, 3.0.2 xuống
+      // cuối vì ít dùng). Chỉ chạy khi đúng thứ tự cũ, nên lần
+      // sau hay khi admin tự sửa thứ tự ở tab Cấu hình đều không
+      // bị đổi lại. URL/key đã nhập được giữ nguyên.
+      const OLD_GPM_ORDER = ['all', 'gpm302', 'gpm517', 'adspower'];
+      const NEW_GPM_ORDER = ['all', 'gpm517', 'adspower', 'gpm302'];
+      let migrated = false;
+      for (const cfg of list) {
+        if (cfg.id !== 'gpm' || !cfg.scopes) continue;
+        const values = cfg.scopes.map((s) => s.value);
+        if (values.length === OLD_GPM_ORDER.length && OLD_GPM_ORDER.every((v, i) => values[i] === v)) {
+          const byValue = new Map(cfg.scopes.map((s) => [s.value, s]));
+          cfg.scopes = NEW_GPM_ORDER.map((v) => byValue.get(v)!).filter(Boolean);
+          migrated = true;
+        }
+      }
+      if (migrated) saveToolConfigs(list);
+      return list;
+    }
+    return SEED.map((s) => ({ ...s }));
   } catch {
     return SEED.map((s) => ({ ...s }));
   }
