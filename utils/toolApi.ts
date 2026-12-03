@@ -1,13 +1,19 @@
-// utils/toolApi.ts — Gọi thẳng Supabase PostgREST từ trình duyệt
-// admin để quản lý key/user/log của 1 tool.
+// utils/toolApi.ts — Quản lý key/user/log của 1 tool qua cầu nối
+// /api/tool (Vercel Function, chạy phía server).
+//
+// KHÔNG gọi thẳng Supabase từ trình duyệt: Supabase chặn key bí mật
+// (service_role / sb_secret_*) khi request đi từ trình duyệt (trả
+// 401 "Forbidden use of secret API key in browser") dù key đúng.
+// Tool PC gọi được vì nó không phải trình duyệt. Function phía
+// server không gửi Origin nên Supabase chấp nhận key, rồi chuyển
+// tiếp request sang Supabase và trả kết quả về.
 //
 // Cấu hình (URL + key) lấy từ utils/toolConfig.ts — admin nhập 1
-// lần ở tab Cấu hình, lưu trong localStorage của trình duyệt admin.
-// Key service_role đi thẳng từ trình duyệt admin sang Supabase,
-// không qua server trung gian, không nằm trong code web.
-// Các thao tác ở đây port y hệt code Python gốc của 2 tool
-// (gpm_supabase_client.py / supabase_client.py): cùng header
-// profile theo schema, cùng query lọc, cùng Prefer khi ghi.
+// lần ở tab Cấu hình, lưu trong localStorage của trình duyệt admin,
+// gửi kèm trong MỖI request tới /api/tool; function không lưu key.
+// Sinh key + tính hạn ở ngay frontend (không liên quan secret),
+// port y hệt code Python gốc của 2 tool (cùng bảng chữ cái sinh
+// key, cùng gói hạn, cùng cách ghi log admin).
 
 import { ToolLicense, ToolLog, ToolUser, TOOL_PLAN_DAYS, TOOL_PLAN_LABELS } from '../types';
 import { ToolConfig, isToolConfigured, toolTables, scopePrefix } from './toolConfig';
@@ -47,7 +53,7 @@ export function computePlanExpiry(planKey: string, customDays: number, startOnAc
   return { plan_key: key, duration_days: days, expires_at: toIsoNoMs(expire), expire_date_str: expStr, display_label: `${base} • Hạn: ${expStr}` };
 }
 
-// --- Supabase REST ---
+// --- Gọi Supabase qua cầu nối /api/tool ---
 class SbError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -56,78 +62,8 @@ class SbError extends Error {
   }
 }
 
-function sbHeaders(cfg: ToolConfig, method: string): Record<string, string> {
-  const headers: Record<string, string> = {
-    apikey: cfg.serviceKey,
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  };
-  if (method === 'GET') {
-    headers['Accept-Profile'] = cfg.schema;
-  } else {
-    headers['Content-Profile'] = cfg.schema;
-    headers['Accept-Profile'] = cfg.schema;
-  }
-  if (cfg.serviceKey.startsWith('eyJ')) {
-    headers.Authorization = `Bearer ${cfg.serviceKey}`;
-  }
-  return headers;
-}
-
-async function sbRequest(cfg: ToolConfig, method: string, path: string, body?: unknown, prefer?: string): Promise<any> {
-  if (!isToolConfigured(cfg)) {
-    throw new SbError(0, 'Tool này chưa nhập cấu hình Supabase. Bạn mở tab Cấu hình nhập URL + key rồi lưu lại.');
-  }
-  const url = `${cfg.supabaseUrl.replace(/\/$/, '')}/rest/v1${path}`;
-  const headers = sbHeaders(cfg, method);
-  if (prefer) headers.Prefer = prefer;
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new SbError(-1, 'Không kết nối được tới Supabase. Bạn kiểm tra lại URL trong tab Cấu hình.');
-  }
-  const text = await res.text();
-  if (!res.ok) {
-    let msg = text;
-    try {
-      const parsed = JSON.parse(text);
-      msg = parsed.message || parsed.hint || parsed.error_description || text;
-    } catch {
-      // Giữ nguyên text lỗi.
-    }
-    throw new SbError(res.status, `Supabase HTTP ${res.status}: ${msg}`);
-  }
-  if (!text.trim()) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
 function esc(v: string): string {
   return encodeURIComponent(v);
-}
-
-async function insertAdminLog(cfg: ToolConfig, licenseKey: string, hwid: string, eventType: string, detail: string): Promise<void> {
-  const t = toolTables(cfg);
-  try {
-    await sbRequest(cfg, 'POST', `/${t.logs}`, {
-      license_key: licenseKey,
-      hwid: hwid || 'AUTO',
-      pc_name: 'ADMIN',
-      os_user: 'AdminTool',
-      event_type: eventType,
-      detail,
-    }, 'return=minimal');
-  } catch {
-    // Ghi log hỏng thì không làm hỏng thao tác chính.
-  }
 }
 
 const LICENSE_EDIT_FIELDS = ['customer_name', 'customer_contact', 'hwid', 'status', 'expires_at', 'display_label', 'notes', 'plan_key', 'duration_days', 'app_scope'];
@@ -141,178 +77,237 @@ function pickFields(src: Record<string, unknown>, allowed: string[]): Record<str
   return out;
 }
 
-export const toolApi = {
-  ping: async (cfg: ToolConfig) => {
-    const t = toolTables(cfg);
-    await sbRequest(cfg, 'GET', `/${t.users}?select=id&limit=1`);
-    await sbRequest(cfg, 'GET', `/${t.licenses}?select=id&limit=1`);
-    return { ok: true };
-  },
-
-  listLicenses: async (cfg: ToolConfig, search = '', status = 'all', limit = 250, scopeFilter = '') => {
-    const t = toolTables(cfg);
-    const params = ['select=*', 'order=created_at.desc', `limit=${Math.min(Math.max(limit || 250, 1), 500)}`];
-    if (status && status !== 'all') params.push(`status=eq.${esc(status)}`);
-    // Tab của 1 app con (vd GPM 5.1.7): hiện key của app đó + key
-    // dùng chung tất cả app (scope 'all').
-    if (scopeFilter) {
-      params.push(`or=(app_scope.eq.${esc(scopeFilter)},app_scope.eq.all)`);
+// Tạo 1 bộ API cho admin đang đăng nhập (username gửi kèm header
+// để function kiểm tra quyền). ToolAdmin gọi
+// createToolApi(user.username) 1 lần rồi dùng bộ này cho mọi thao tác.
+export function createToolApi(admin: string) {
+  async function sbRequest(cfg: ToolConfig, method: string, path: string, body?: unknown, prefer?: string): Promise<any> {
+    if (!isToolConfigured(cfg)) {
+      throw new SbError(0, 'Tool này chưa nhập cấu hình Supabase. Bạn mở tab Cấu hình nhập URL + key rồi lưu lại.');
     }
-    const q = search.trim();
-    if (q) {
-      const enc = esc(`*${q}*`);
-      params.push(`or=(license_key.ilike.${enc},hwid.ilike.${enc},customer_name.ilike.${enc},customer_contact.ilike.${enc},notes.ilike.${enc})`);
+    let res: Response;
+    try {
+      res = await fetch('/api/tool', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tool-admin': admin,
+        },
+        body: JSON.stringify({
+          url: cfg.supabaseUrl,
+          service_key: cfg.serviceKey,
+          schema: cfg.schema,
+          method,
+          path,
+          body: body === undefined ? undefined : body,
+          prefer,
+        }),
+      });
+    } catch {
+      throw new SbError(-1, 'Không gọi được tới server của web. Bạn tải lại trang rồi thử lại.');
     }
-    const rows = (await sbRequest(cfg, 'GET', `/${t.licenses}?${params.join('&')}`)) || [];
-    return { rows: rows as ToolLicense[] };
-  },
-
-  createLicense: async (cfg: ToolConfig, form: {
-    hwid: string;
-    customer_name: string;
-    customer_contact: string;
-    notes: string;
-    plan_key: string;
-    custom_days: number;
-    start_on_activation: boolean;
-    display_label: string;
-    app_scope?: string;
-  }) => {
-    const t = toolTables(cfg);
-    const hwidRaw = form.hwid.trim().toUpperCase();
-    const hwid = !hwidRaw || hwidRaw === 'AUTO' ? 'AUTO' : hwidRaw;
-    const plan = computePlanExpiry(form.plan_key, form.custom_days, form.start_on_activation);
-    const prefix = scopePrefix(cfg, form.app_scope);
-    const licenseKey = `${prefix}-${randomKeyPart()}-${randomKeyPart()}-${randomKeyPart()}`;
-    const record: Record<string, unknown> = {
-      license_key: licenseKey,
-      hwid,
-      customer_name: form.customer_name.trim(),
-      customer_contact: form.customer_contact.trim(),
-      plan_key: plan.plan_key,
-      duration_days: plan.duration_days,
-      display_label: form.display_label.trim() || plan.display_label,
-      status: 'active',
-      expires_at: plan.expires_at,
-      notes: form.notes.trim(),
-    };
-    if (cfg.scopes && cfg.scopes.length > 0) {
-      record.app_scope = form.app_scope || 'all';
+    let parsed: any = null;
+    try {
+      parsed = await res.json();
+    } catch {
+      throw new SbError(res.status, `Máy chủ trả về lỗi HTTP ${res.status}.`);
     }
-    const rows = await sbRequest(cfg, 'POST', `/${t.licenses}?on_conflict=license_key`, record, 'resolution=merge-duplicates,return=representation');
-    const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
-    await insertAdminLog(cfg, licenseKey, hwid, 'admin_create', `Tạo key ${plan.plan_key}${plan.expires_at ? ', hạn ' + plan.expire_date_str : ', vĩnh viễn'} (web)`);
-    return { row: row || (record as unknown as ToolLicense), expire_date_str: plan.expire_date_str };
-  },
-
-  updateLicense: async (cfg: ToolConfig, licenseKey: string, updates: Partial<ToolLicense>) => {
-    const t = toolTables(cfg);
-    const clean = pickFields(updates as Record<string, unknown>, LICENSE_EDIT_FIELDS);
-    clean.updated_at = new Date().toISOString();
-    const rows = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, clean, 'return=representation');
-    const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
-    await insertAdminLog(cfg, licenseKey, String((row && row.hwid) || ''), 'admin_update', 'Sửa key (web)');
-    return { row };
-  },
-
-  setLicenseStatus: async (cfg: ToolConfig, licenseKey: string, status: 'active' | 'paused' | 'revoked') => {
-    const t = toolTables(cfg);
-    const rows = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { status, updated_at: new Date().toISOString() }, 'return=representation');
-    const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
-    await insertAdminLog(cfg, licenseKey, String((row && row.hwid) || ''), 'admin_update', `Đổi trạng thái key thành ${status} (web)`);
-    return { row };
-  },
-
-  resetHwid: async (cfg: ToolConfig, licenseKey: string) => {
-    const t = toolTables(cfg);
-    const rows = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { hwid: 'AUTO', updated_at: new Date().toISOString() }, 'return=representation');
-    const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
-    await insertAdminLog(cfg, licenseKey, 'AUTO', 'admin_update', 'Reset mã máy về AUTO (web)');
-    return { row };
-  },
-
-  extendLicense: async (cfg: ToolConfig, licenseKey: string, addDays: number, lifetime = false) => {
-    const t = toolTables(cfg);
-    const rows = await sbRequest(cfg, 'GET', `/${t.licenses}?license_key=eq.${esc(licenseKey)}&select=*&limit=1`);
-    const cur = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense | undefined;
-    if (!cur) throw new SbError(404, 'Không tìm thấy key.');
-    let expiresAt: string | null;
-    let label: string;
-    if (lifetime) {
-      expiresAt = null;
-      label = 'Pro vĩnh viễn';
-    } else {
-      if (addDays <= 0) throw new SbError(400, 'Số ngày gia hạn không hợp lệ.');
-      const baseTs = cur.expires_at ? new Date(cur.expires_at).getTime() : Date.now();
-      const startTs = Math.max(baseTs, Date.now());
-      const expire = new Date(startTs + addDays * 86400 * 1000);
-      expiresAt = toIsoNoMs(expire);
-      const expStr = fmtDateVN(expire);
-      const planKey = String(cur.plan_key || 'custom');
-      const baseLabel = planKey === 'custom' ? `Pro ${Number(cur.duration_days) || 0} ngày` : (TOOL_PLAN_LABELS[planKey] || 'Pro bản quyền');
-      label = `${baseLabel} • Hạn: ${expStr}`;
+    if (!parsed || parsed.ok !== true) {
+      const msg = (parsed && parsed.error) || `Lỗi HTTP ${res.status}.`;
+      throw new SbError(res.status, String(msg));
     }
-    const upd = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { expires_at: expiresAt, display_label: label, status: 'active', updated_at: new Date().toISOString() }, 'return=representation');
-    const row = (Array.isArray(upd) ? upd[0] : upd) as ToolLicense;
-    await insertAdminLog(cfg, licenseKey, String(cur.hwid || ''), 'admin_update', `Gia hạn key ${lifetime ? 'vĩnh viễn' : '+' + addDays + ' ngày'} (web)`);
-    return { row };
-  },
+    return parsed.data;
+  }
 
-  deleteLicense: async (cfg: ToolConfig, licenseKey: string) => {
+  async function insertAdminLog(cfg: ToolConfig, licenseKey: string, hwid: string, eventType: string, detail: string): Promise<void> {
     const t = toolTables(cfg);
-    await sbRequest(cfg, 'DELETE', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`);
-    return { ok: true };
-  },
-
-  listUsers: async (cfg: ToolConfig, search = '', limit = 250) => {
-    const t = toolTables(cfg);
-    const params = ['select=*', 'order=created_at.desc', `limit=${Math.min(Math.max(limit || 250, 1), 500)}`];
-    const q = search.trim();
-    if (q) {
-      const enc = esc(`*${q}*`);
-      params.push(`or=(full_name.ilike.${enc},contact.ilike.${enc},email.ilike.${enc},notes.ilike.${enc})`);
+    try {
+      await sbRequest(cfg, 'POST', `/${t.logs}`, {
+        license_key: licenseKey,
+        hwid: hwid || 'AUTO',
+        pc_name: 'ADMIN',
+        os_user: 'AdminTool',
+        event_type: eventType,
+        detail,
+      }, 'return=minimal');
+    } catch {
+      // Ghi log hỏng thì không làm hỏng thao tác chính.
     }
-    const rows = (await sbRequest(cfg, 'GET', `/${t.users}?${params.join('&')}`)) || [];
-    return { rows: rows as ToolUser[] };
-  },
+  }
 
-  createUser: async (cfg: ToolConfig, form: { full_name: string; contact: string; email: string; notes: string }) => {
-    const t = toolTables(cfg);
-    const record = {
-      full_name: form.full_name.trim(),
-      contact: form.contact.trim(),
-      email: form.email.trim() || null,
-      status: 'active',
-      notes: form.notes.trim(),
-    };
-    if (!record.full_name || !record.contact) throw new SbError(400, 'Nhập đủ tên khách và liên hệ.');
-    const rows = await sbRequest(cfg, 'POST', `/${t.users}`, record, 'return=representation');
-    return { row: (Array.isArray(rows) ? rows[0] : rows) as ToolUser };
-  },
+  return {
+    ping: async (cfg: ToolConfig) => {
+      const t = toolTables(cfg);
+      await sbRequest(cfg, 'GET', `/${t.users}?select=id&limit=1`);
+      await sbRequest(cfg, 'GET', `/${t.licenses}?select=id&limit=1`);
+      return { ok: true };
+    },
 
-  updateUser: async (cfg: ToolConfig, id: string, updates: Partial<ToolUser>) => {
-    const t = toolTables(cfg);
-    const clean = pickFields(updates as Record<string, unknown>, USER_EDIT_FIELDS);
-    clean.updated_at = new Date().toISOString();
-    const rows = await sbRequest(cfg, 'PATCH', `/${t.users}?id=eq.${esc(id)}`, clean, 'return=representation');
-    return { row: (Array.isArray(rows) ? rows[0] : rows) as ToolUser };
-  },
+    listLicenses: async (cfg: ToolConfig, search = '', status = 'all', limit = 250, scopeFilter = '') => {
+      const t = toolTables(cfg);
+      const params = ['select=*', 'order=created_at.desc', `limit=${Math.min(Math.max(limit || 250, 1), 500)}`];
+      if (status && status !== 'all') params.push(`status=eq.${esc(status)}`);
+      // Tab của 1 app con (vd GPM 5.1.7): hiện key của app đó + key
+      // dùng chung tất cả app (scope 'all').
+      if (scopeFilter) {
+        params.push(`or=(app_scope.eq.${esc(scopeFilter)},app_scope.eq.all)`);
+      }
+      const q = search.trim();
+      if (q) {
+        const enc = esc(`*${q}*`);
+        params.push(`or=(license_key.ilike.${enc},hwid.ilike.${enc},customer_name.ilike.${enc},customer_contact.ilike.${enc},notes.ilike.${enc})`);
+      }
+      const rows = (await sbRequest(cfg, 'GET', `/${t.licenses}?${params.join('&')}`)) || [];
+      return { rows: rows as ToolLicense[] };
+    },
 
-  deleteUser: async (cfg: ToolConfig, id: string) => {
-    const t = toolTables(cfg);
-    await sbRequest(cfg, 'DELETE', `/${t.users}?id=eq.${esc(id)}`);
-    return { ok: true };
-  },
+    createLicense: async (cfg: ToolConfig, form: {
+      hwid: string;
+      customer_name: string;
+      customer_contact: string;
+      notes: string;
+      plan_key: string;
+      custom_days: number;
+      start_on_activation: boolean;
+      display_label: string;
+      app_scope?: string;
+    }) => {
+      const t = toolTables(cfg);
+      const hwidRaw = form.hwid.trim().toUpperCase();
+      const hwid = !hwidRaw || hwidRaw === 'AUTO' ? 'AUTO' : hwidRaw;
+      const plan = computePlanExpiry(form.plan_key, form.custom_days, form.start_on_activation);
+      const prefix = scopePrefix(cfg, form.app_scope);
+      const licenseKey = `${prefix}-${randomKeyPart()}-${randomKeyPart()}-${randomKeyPart()}`;
+      const record: Record<string, unknown> = {
+        license_key: licenseKey,
+        hwid,
+        customer_name: form.customer_name.trim(),
+        customer_contact: form.customer_contact.trim(),
+        plan_key: plan.plan_key,
+        duration_days: plan.duration_days,
+        display_label: form.display_label.trim() || plan.display_label,
+        status: 'active',
+        expires_at: plan.expires_at,
+        notes: form.notes.trim(),
+      };
+      if (cfg.scopes && cfg.scopes.length > 0) {
+        record.app_scope = form.app_scope || 'all';
+      }
+      const rows = await sbRequest(cfg, 'POST', `/${t.licenses}?on_conflict=license_key`, record, 'resolution=merge-duplicates,return=representation');
+      const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
+      await insertAdminLog(cfg, licenseKey, hwid, 'admin_create', `Tạo key ${plan.plan_key}${plan.expires_at ? ', hạn ' + plan.expire_date_str : ', vĩnh viễn'} (web)`);
+      return { row: row || (record as unknown as ToolLicense), expire_date_str: plan.expire_date_str };
+    },
 
-  listLogs: async (cfg: ToolConfig, licenseKey = '', limit = 200) => {
-    const t = toolTables(cfg);
-    const params = ['select=*', 'order=created_at.desc', `limit=${Math.min(Math.max(limit || 200, 1), 500)}`];
-    const k = licenseKey.trim();
-    if (k) params.push(`license_key=eq.${esc(k)}`);
-    const rows = (await sbRequest(cfg, 'GET', `/${t.logs}?${params.join('&')}`)) || [];
-    return { rows: rows as ToolLog[] };
-  },
-};
+    updateLicense: async (cfg: ToolConfig, licenseKey: string, updates: Partial<ToolLicense>) => {
+      const t = toolTables(cfg);
+      const clean = pickFields(updates as Record<string, unknown>, LICENSE_EDIT_FIELDS);
+      clean.updated_at = new Date().toISOString();
+      const rows = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, clean, 'return=representation');
+      const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
+      await insertAdminLog(cfg, licenseKey, String((row && row.hwid) || ''), 'admin_update', 'Sửa key (web)');
+      return { row };
+    },
+
+    setLicenseStatus: async (cfg: ToolConfig, licenseKey: string, status: 'active' | 'paused' | 'revoked') => {
+      const t = toolTables(cfg);
+      const rows = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { status, updated_at: new Date().toISOString() }, 'return=representation');
+      const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
+      await insertAdminLog(cfg, licenseKey, String((row && row.hwid) || ''), 'admin_update', `Đổi trạng thái key thành ${status} (web)`);
+      return { row };
+    },
+
+    resetHwid: async (cfg: ToolConfig, licenseKey: string) => {
+      const t = toolTables(cfg);
+      const rows = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { hwid: 'AUTO', updated_at: new Date().toISOString() }, 'return=representation');
+      const row = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense;
+      await insertAdminLog(cfg, licenseKey, 'AUTO', 'admin_update', 'Reset mã máy về AUTO (web)');
+      return { row };
+    },
+
+    extendLicense: async (cfg: ToolConfig, licenseKey: string, addDays: number, lifetime = false) => {
+      const t = toolTables(cfg);
+      const rows = await sbRequest(cfg, 'GET', `/${t.licenses}?license_key=eq.${esc(licenseKey)}&select=*&limit=1`);
+      const cur = (Array.isArray(rows) ? rows[0] : rows) as ToolLicense | undefined;
+      if (!cur) throw new SbError(404, 'Không tìm thấy key.');
+      let expiresAt: string | null;
+      let label: string;
+      if (lifetime) {
+        expiresAt = null;
+        label = 'Pro vĩnh viễn';
+      } else {
+        if (addDays <= 0) throw new SbError(400, 'Số ngày gia hạn không hợp lệ.');
+        const baseTs = cur.expires_at ? new Date(cur.expires_at).getTime() : Date.now();
+        const startTs = Math.max(baseTs, Date.now());
+        const expire = new Date(startTs + addDays * 86400 * 1000);
+        expiresAt = toIsoNoMs(expire);
+        const expStr = fmtDateVN(expire);
+        const planKey = String(cur.plan_key || 'custom');
+        const baseLabel = planKey === 'custom' ? `Pro ${Number(cur.duration_days) || 0} ngày` : (TOOL_PLAN_LABELS[planKey] || 'Pro bản quyền');
+        label = `${baseLabel} • Hạn: ${expStr}`;
+      }
+      const upd = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { expires_at: expiresAt, display_label: label, status: 'active', updated_at: new Date().toISOString() }, 'return=representation');
+      const row = (Array.isArray(upd) ? upd[0] : upd) as ToolLicense;
+      await insertAdminLog(cfg, licenseKey, String(cur.hwid || ''), 'admin_update', `Gia hạn key ${lifetime ? 'vĩnh viễn' : '+' + addDays + ' ngày'} (web)`);
+      return { row };
+    },
+
+    deleteLicense: async (cfg: ToolConfig, licenseKey: string) => {
+      const t = toolTables(cfg);
+      await sbRequest(cfg, 'DELETE', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`);
+      return { ok: true };
+    },
+
+    listUsers: async (cfg: ToolConfig, search = '', limit = 250) => {
+      const t = toolTables(cfg);
+      const params = ['select=*', 'order=created_at.desc', `limit=${Math.min(Math.max(limit || 250, 1), 500)}`];
+      const q = search.trim();
+      if (q) {
+        const enc = esc(`*${q}*`);
+        params.push(`or=(full_name.ilike.${enc},contact.ilike.${enc},email.ilike.${enc},notes.ilike.${enc})`);
+      }
+      const rows = (await sbRequest(cfg, 'GET', `/${t.users}?${params.join('&')}`)) || [];
+      return { rows: rows as ToolUser[] };
+    },
+
+    createUser: async (cfg: ToolConfig, form: { full_name: string; contact: string; email: string; notes: string }) => {
+      const t = toolTables(cfg);
+      const record = {
+        full_name: form.full_name.trim(),
+        contact: form.contact.trim(),
+        email: form.email.trim() || null,
+        status: 'active',
+        notes: form.notes.trim(),
+      };
+      if (!record.full_name || !record.contact) throw new SbError(400, 'Nhập đủ tên khách và liên hệ.');
+      const rows = await sbRequest(cfg, 'POST', `/${t.users}`, record, 'return=representation');
+      return { row: (Array.isArray(rows) ? rows[0] : rows) as ToolUser };
+    },
+
+    updateUser: async (cfg: ToolConfig, id: string, updates: Partial<ToolUser>) => {
+      const t = toolTables(cfg);
+      const clean = pickFields(updates as Record<string, unknown>, USER_EDIT_FIELDS);
+      clean.updated_at = new Date().toISOString();
+      const rows = await sbRequest(cfg, 'PATCH', `/${t.users}?id=eq.${esc(id)}`, clean, 'return=representation');
+      return { row: (Array.isArray(rows) ? rows[0] : rows) as ToolUser };
+    },
+
+    deleteUser: async (cfg: ToolConfig, id: string) => {
+      const t = toolTables(cfg);
+      await sbRequest(cfg, 'DELETE', `/${t.users}?id=eq.${esc(id)}`);
+      return { ok: true };
+    },
+
+    listLogs: async (cfg: ToolConfig, licenseKey = '', limit = 200) => {
+      const t = toolTables(cfg);
+      const params = ['select=*', 'order=created_at.desc', `limit=${Math.min(Math.max(limit || 200, 1), 500)}`];
+      const k = licenseKey.trim();
+      if (k) params.push(`license_key=eq.${esc(k)}`);
+      const rows = (await sbRequest(cfg, 'GET', `/${t.logs}?${params.join('&')}`)) || [];
+      return { rows: rows as ToolLog[] };
+    },
+  };
+}
 
 // Hiển thị ngày hết hạn: null = vĩnh viễn, còn lại dạng DD/MM/YYYY.
 export function fmtExpire(expiresAt?: string | null): string {

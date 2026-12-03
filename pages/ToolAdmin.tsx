@@ -12,7 +12,7 @@
 //   admin. Thêm tool mới cũng ở đây (tên, schema, tiền tố key...).
 // - Phần mở khóa app trên máy khách KHÔNG có ở đây — khách vẫn dùng
 //   tool .exe trên máy mình như cũ.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolLicense, ToolLog, ToolUser, TOOL_PLANS, User } from '../types';
 import {
   ToolConfig,
@@ -25,7 +25,7 @@ import {
   scopesToText,
   slugifyId,
 } from '../utils/toolConfig';
-import { toolApi, fmtExpire, fmtDateTime, licenseStatusMeta } from '../utils/toolApi';
+import { createToolApi, fmtExpire, fmtDateTime, licenseStatusMeta } from '../utils/toolApi';
 
 interface Props {
   user: User;
@@ -38,6 +38,9 @@ const btnGhost = 'bg-white border-2 border-pink-100 text-gray-700 px-4 py-2 roun
 const ToolAdmin: React.FC<Props> = ({ user }) => {
   const [configs, setConfigs] = useState<ToolConfig[]>(() => loadToolConfigs());
   const [activeId, setActiveId] = useState<string | null>(null);
+  // Bộ gọi API cho admin đang đăng nhập (username gửi kèm header để
+  // function /api/tool kiểm tra quyền).
+  const api = useMemo(() => createToolApi(user.username), [user.username]);
   const active = configs.find((c) => c.id === activeId) || null;
   const scoped = !!active && !!active.scopes && active.scopes.length > 0;
   const appTabs = active ? appScopeTabs(active) : [];
@@ -128,7 +131,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     return () => {
       if (armTimer.current) window.clearTimeout(armTimer.current);
     };
-  }, []);
+  }, [api]);
   const armDelete = (id: string) => {
     setArmedDelete(id);
     if (armTimer.current) window.clearTimeout(armTimer.current);
@@ -166,40 +169,40 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setLoading(true);
     setNotice(null);
     try {
-      const data = await toolApi.listLicenses(cfg, search, status, 250, scope);
+      const data = await api.listLicenses(cfg, search, status, 250, scope);
       setLicenses(data.rows);
     } catch (err: any) {
       showNotice('err', err?.message || 'Không tải được danh sách key.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   const loadUsers = useCallback(async (cfg: ToolConfig, search: string) => {
     setLoading(true);
     setNotice(null);
     try {
-      const data = await toolApi.listUsers(cfg, search, 250);
+      const data = await api.listUsers(cfg, search, 250);
       setUsers(data.rows);
     } catch (err: any) {
       showNotice('err', err?.message || 'Không tải được danh sách khách.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   const loadLogs = useCallback(async (cfg: ToolConfig, key: string) => {
     setLoading(true);
     setNotice(null);
     try {
-      const data = await toolApi.listLogs(cfg, key, 200);
+      const data = await api.listLogs(cfg, key, 200);
       setLogs(data.rows);
     } catch (err: any) {
       showNotice('err', err?.message || 'Không tải được nhật ký.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   const isKeysTab = (t: string) => t === 'keys' || appTabs.some((s) => s.value === t);
 
@@ -212,7 +215,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setUsers([]);
     setLogs([]);
     setNotice(null);
-    toolApi.ping(active)
+    api.ping(active)
       .then(() => setConnected(true))
       .catch((err: any) => {
         setConnected(false);
@@ -255,7 +258,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setCreating(true);
     setNotice(null);
     try {
-      const data = await toolApi.createLicense(active, {
+      const data = await api.createLicense(active, {
         hwid: formHwid.trim() || 'AUTO',
         customer_name: formName.trim(),
         customer_contact: formContact.trim(),
@@ -329,7 +332,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
         expires_at: editExpireDate ? new Date(editExpireDate + 'T00:00:00Z').toISOString() : null,
       };
       if (scoped) updates.app_scope = editScope;
-      await toolApi.updateLicense(active, editKey.license_key, updates);
+      await api.updateLicense(active, editKey.license_key, updates);
       setEditKey(null);
       showNotice('ok', 'Đã lưu key.');
       loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
@@ -345,7 +348,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setSavingEdit(true);
     setNotice(null);
     try {
-      const data = await toolApi.extendLicense(active, editKey.license_key, addDays, lifetime);
+      const data = await api.extendLicense(active, editKey.license_key, addDays, lifetime);
       setEditKey(data.row);
       setEditExpireDate(data.row.expires_at ? data.row.expires_at.slice(0, 10) : '');
       setEditLabel(data.row.display_label || '');
@@ -362,7 +365,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     if (!active) return;
     setNotice(null);
     try {
-      await toolApi.setLicenseStatus(active, row.license_key, status);
+      await api.setLicenseStatus(active, row.license_key, status);
       showNotice('ok', `Đã đổi trạng thái key thành ${licenseStatusMeta(status).text}.`);
       loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
@@ -374,7 +377,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     if (!active) return;
     setNotice(null);
     try {
-      await toolApi.resetHwid(active, row.license_key);
+      await api.resetHwid(active, row.license_key);
       showNotice('ok', 'Đã reset mã máy về AUTO, key dùng được trên máy mới.');
       loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
@@ -391,7 +394,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setArmedDelete('');
     setNotice(null);
     try {
-      await toolApi.deleteLicense(active, row.license_key);
+      await api.deleteLicense(active, row.license_key);
       showNotice('ok', 'Đã xóa key.');
       loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     } catch (err: any) {
@@ -425,10 +428,10 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setNotice(null);
     try {
       if (editUser === 'new') {
-        await toolApi.createUser(active, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
+        await api.createUser(active, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
         showNotice('ok', 'Đã thêm khách mới.');
       } else if (editUser) {
-        await toolApi.updateUser(active, editUser.id, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
+        await api.updateUser(active, editUser.id, { full_name: userName.trim(), contact: userContact.trim(), email: userEmail.trim(), notes: userNotes.trim() });
         showNotice('ok', 'Đã lưu thông tin khách.');
       }
       setEditUser(null);
@@ -444,7 +447,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     if (!active) return;
     setNotice(null);
     try {
-      await toolApi.updateUser(active, u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' });
+      await api.updateUser(active, u.id, { status: u.status === 'blocked' ? 'active' : 'blocked' });
       showNotice('ok', u.status === 'blocked' ? 'Đã mở khóa khách.' : 'Đã khóa khách (mọi key của khách này đều bị từ chối).');
       loadUsers(active, userSearch);
     } catch (err: any) {
@@ -461,7 +464,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setArmedDelete('');
     setNotice(null);
     try {
-      await toolApi.deleteUser(active, u.id);
+      await api.deleteUser(active, u.id);
       showNotice('ok', 'Đã xóa khách.');
       loadUsers(active, userSearch);
     } catch (err: any) {
@@ -515,7 +518,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setConnected(null);
     showNotice('ok', 'Đã lưu cấu hình. Đang kiểm tra kết nối…');
     try {
-      await toolApi.ping(next);
+      await api.ping(next);
       setConnected(true);
       showNotice('ok', 'Đã lưu cấu hình, kết nối Supabase thành công.');
     } catch (err: any) {
@@ -534,7 +537,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setTestingCfg(true);
     setNotice(null);
     try {
-      await toolApi.ping(draftConfigFromForm(active));
+      await api.ping(draftConfigFromForm(active));
       showNotice('ok', 'Kết nối Supabase thành công.');
     } catch (err: any) {
       showNotice('err', err?.message || 'Kết nối thất bại.');
