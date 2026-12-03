@@ -25,7 +25,7 @@ import {
   scopesToText,
   slugifyId,
 } from '../utils/toolConfig';
-import { createToolApi, fmtExpire, fmtDateTime, licenseStatusMeta } from '../utils/toolApi';
+import { createToolApi, computePlanExpiry, fmtExpire, fmtDateTime, licenseStatusMeta } from '../utils/toolApi';
 
 interface Props {
   user: User;
@@ -71,7 +71,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   const [formPlan, setFormPlan] = useState('lifetime');
   const [formDays, setFormDays] = useState(365);
   const [formStartOnActivation, setFormStartOnActivation] = useState(false);
-  const [formLabel, setFormLabel] = useState('');
+  const [formLabel, setFormLabel] = useState('Pro vĩnh viễn');
   const [formScopeAll, setFormScopeAll] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createdKey, setCreatedKey] = useState<{ key: string; expire: string } | null>(null);
@@ -247,7 +247,19 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     }
   };
 
-  // --- Tạo key ---
+  // Nhãn hiển thị tự điền theo gói đã chọn: Vĩnh viễn → "Pro vĩnh
+  // viễn", gói có hạn → "Gia hạn vào DD/MM/YYYY" (ngày = hôm nay +
+  // số ngày của gói), đếm hạn khi kích hoạt → "Gia hạn vào {{DATE}}"
+  // (ngày chỉ có khi khách kích hoạt). Gõ tay vào ô nhãn vẫn được,
+  // đổi gói thì nó điền lại theo gói mới.
+  const autoLabelFor = (plan: string, days: number, startOnAct: boolean) =>
+    computePlanExpiry(plan, plan === 'custom' ? days : 0, startOnAct).display_label;
+
+  const selectPlan = (key: string) => {
+    setFormPlan(key);
+    setFormLabel(autoLabelFor(key, Number(formDays) || 0, formStartOnActivation));
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!active) return;
@@ -287,7 +299,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setFormPlan('lifetime');
     setFormDays(365);
     setFormStartOnActivation(false);
-    setFormLabel('');
+    setFormLabel('Pro vĩnh viễn');
     setFormScopeAll(false);
     setCreatedKey(null);
   };
@@ -874,7 +886,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                       <button
                         key={p.key}
                         type="button"
-                        onClick={() => setFormPlan(p.key)}
+                        onClick={() => selectPlan(p.key)}
                         className={`px-4 py-2 rounded-2xl font-bold border-2 transition-all ${formPlan === p.key ? 'border-primary bg-pink-50 text-primary' : 'border-pink-100 text-gray-600 hover:border-pink-200'}`}
                       >
                         {p.title}
@@ -884,16 +896,16 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                   {formPlan === 'custom' && (
                     <div className="mt-3 flex items-center gap-2">
                       <label className="text-sm font-bold text-gray-700">Số ngày:</label>
-                      <input type="number" min={1} value={formDays} onChange={(e) => setFormDays(Number(e.target.value) || 0)} className={`${inputCls} w-32`} />
+                      <input type="number" min={1} value={formDays} onChange={(e) => { const v = Number(e.target.value) || 0; setFormDays(v); setFormLabel(autoLabelFor('custom', v, formStartOnActivation)); }} className={`${inputCls} w-32`} />
                     </div>
                   )}
                   <label className="mt-3 flex items-center gap-2 text-sm font-bold text-gray-700 cursor-pointer">
-                    <input type="checkbox" checked={formStartOnActivation} onChange={(e) => setFormStartOnActivation(e.target.checked)} className="w-4 h-4 accent-pink-500" />
+                    <input type="checkbox" checked={formStartOnActivation} onChange={(e) => { const v = e.target.checked; setFormStartOnActivation(v); setFormLabel(autoLabelFor(formPlan, Number(formDays) || 0, v)); }} className="w-4 h-4 accent-pink-500" />
                     Đếm hạn khi kích hoạt (hạn chỉ bắt đầu tính từ lúc khách kích hoạt lần đầu)
                   </label>
                 </div>
                 <div>
-                  <label className="block text-sm font-bold text-gray-700 mb-1">Chữ hiển thị trên phần mềm khi kích hoạt (để trống = tự điền theo gói)</label>
+                  <label className="block text-sm font-bold text-gray-700 mb-1">Chữ hiển thị trên phần mềm khi kích hoạt (tự điền theo gói đã chọn, gõ lại được nếu muốn khác)</label>
                   <input value={formLabel} onChange={(e) => setFormLabel(e.target.value)} placeholder="VD: Pro vĩnh viễn" className={inputCls} />
                 </div>
                 <button type="submit" disabled={creating} className={btnPrimary}>{creating ? 'Đang tạo…' : `🔑 Tạo key${scoped ? ` ${scopeLabel(active, tab)}` : ''} & lưu vào database`}</button>

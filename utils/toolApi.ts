@@ -44,13 +44,12 @@ export function computePlanExpiry(planKey: string, customDays: number, startOnAc
   if (days <= 0) {
     return { plan_key: key, duration_days: 0, expires_at: null as string | null, expire_date_str: 'Vĩnh viễn', display_label: 'Pro vĩnh viễn' };
   }
-  const base = key === 'custom' ? `Pro ${days} ngày` : TOOL_PLAN_LABELS[key];
   if (startOnActivation) {
-    return { plan_key: key, duration_days: days, expires_at: null as string | null, expire_date_str: `${days} ngày kể từ lúc kích hoạt`, display_label: `${base} • Hạn: {{DATE}}` };
+    return { plan_key: key, duration_days: days, expires_at: null as string | null, expire_date_str: `${days} ngày kể từ lúc kích hoạt`, display_label: 'Gia hạn vào {{DATE}}' };
   }
   const expire = new Date(Date.now() + days * 86400 * 1000);
   const expStr = fmtDateVN(expire);
-  return { plan_key: key, duration_days: days, expires_at: toIsoNoMs(expire), expire_date_str: expStr, display_label: `${base} • Hạn: ${expStr}` };
+  return { plan_key: key, duration_days: days, expires_at: toIsoNoMs(expire), expire_date_str: expStr, display_label: `Gia hạn vào ${expStr}` };
 }
 
 // --- Gọi Supabase qua cầu nối /api/tool ---
@@ -242,9 +241,7 @@ export function createToolApi(admin: string) {
         const expire = new Date(startTs + addDays * 86400 * 1000);
         expiresAt = toIsoNoMs(expire);
         const expStr = fmtDateVN(expire);
-        const planKey = String(cur.plan_key || 'custom');
-        const baseLabel = planKey === 'custom' ? `Pro ${Number(cur.duration_days) || 0} ngày` : (TOOL_PLAN_LABELS[planKey] || 'Pro bản quyền');
-        label = `${baseLabel} • Hạn: ${expStr}`;
+        label = `Gia hạn vào ${expStr}`;
       }
       const upd = await sbRequest(cfg, 'PATCH', `/${t.licenses}?license_key=eq.${esc(licenseKey)}`, { expires_at: expiresAt, display_label: label, status: 'active', updated_at: new Date().toISOString() }, 'return=representation');
       const row = (Array.isArray(upd) ? upd[0] : upd) as ToolLicense;
