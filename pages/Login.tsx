@@ -21,6 +21,10 @@ const Login: React.FC<Props> = ({ onLogin, user }) => {
   // gửi kèm theo). Chỉ dùng khi nó là mã shop hợp lệ, không phải
   // route hệ thống (admin, login, checkout, ...).
   const returnShop = (location.state as any)?.returnShop;
+  // Trang hệ thống muốn quay lại sau khi đăng nhập xong (hiện chỉ
+  // có /tool dùng: route /tool đẩy người chưa đăng nhập sang đây
+  // kèm returnTo). Chỉ admin chính mới được quay lại /tool.
+  const returnTo = (location.state as any)?.returnTo;
   const validReturnShop =
     typeof returnShop === 'string' &&
     returnShop.length > 0 &&
@@ -33,6 +37,7 @@ const Login: React.FC<Props> = ({ onLogin, user }) => {
   // đã đăng nhập sẵn mà vào lại /login.
   const destinationFor = (u: User): string => {
     if (u.role === 'admin') {
+      if (returnTo === '/tool') return '/tool';
       return '/admin';
     }
     if (u.role === 'subadmin' && u.shop_slug) {

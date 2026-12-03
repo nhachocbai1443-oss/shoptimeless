@@ -831,6 +831,17 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
               </button>
             )}
           </div>
+
+          {/* Link sang trang quản lý Tool (chỉ shop chính mới có):
+              quản lý key/khách/log cho CapCut Pro và GPM/AdsPower. */}
+          {!isSubShop && (
+            <a
+              href="/#/tool"
+              className="shrink-0 bg-white/90 backdrop-blur-sm px-5 py-2.5 rounded-2xl border border-slate-200 shadow-sm text-sm font-bold text-gray-600 hover:text-primary hover:border-primary transition-all"
+            >
+              🔧 Quản lý Tool
+            </a>
+          )}
         </div>
 
         {/* ORDERS TAB */}

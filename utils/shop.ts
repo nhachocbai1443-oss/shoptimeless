@@ -23,6 +23,7 @@ export const RESERVED_SLUGS = [
   'checkout',
   'product',
   'product-notes',
+  'tool',
   's',
   'shop',
   'api',

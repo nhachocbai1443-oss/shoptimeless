@@ -119,3 +119,98 @@ export interface Order {
   delivery_info?: string;
   delivery_email_sent_at?: string;
 }
+
+// ---------------------------------------------------------------------------
+// Trang quản lý Tool (/tool) — quản lý key/user/log cho 2 tool:
+// CapCut Pro 9.9.0 (schema Supabase `capcut`) và GPM Login / AdsPower
+// (schema Supabase `gpm`). Cấu trúc bảng 2 bên giống hệt nhau, chỉ
+// khác tên bảng + GPM có thêm app_scope (all/gpm302/gpm517/adspower).
+// Dữ liệu đi qua Vercel Function /api/tool (giữ service_role key ở
+// phía server), frontend không bao giờ gọi thẳng Supabase.
+// ---------------------------------------------------------------------------
+
+export type ToolKind = 'capcut' | 'gpm';
+
+// Gói hạn — khớp PLAN_DEFINITIONS trong code Python gốc của 2 tool.
+export const TOOL_PLANS = [
+  { key: 'lifetime', title: 'Vĩnh viễn', days: 0 },
+  { key: '1m', title: '1 Tháng', days: 30 },
+  { key: '3m', title: '3 Tháng', days: 90 },
+  { key: '6m', title: '6 Tháng', days: 180 },
+  { key: '1y', title: '1 Năm', days: 365 },
+  { key: '2y', title: '2 Năm', days: 730 },
+  { key: '3y', title: '3 Năm', days: 1095 },
+  { key: '5y', title: '5 Năm', days: 1825 },
+  { key: 'custom', title: 'Tùy chỉnh ngày', days: -1 },
+];
+
+export const TOOL_PLAN_DAYS: Record<string, number> = {
+  lifetime: 0,
+  '1m': 30,
+  '3m': 90,
+  '6m': 180,
+  '1y': 365,
+  '2y': 730,
+  '3y': 1095,
+  '5y': 1825,
+};
+
+export const TOOL_PLAN_LABELS: Record<string, string> = {
+  lifetime: 'Pro vĩnh viễn',
+  '1m': 'Pro 1 tháng',
+  '3m': 'Pro 3 tháng',
+  '6m': 'Pro 6 tháng',
+  '1y': 'Pro 1 năm',
+  '2y': 'Pro 2 năm',
+  '3y': 'Pro 3 năm',
+  '5y': 'Pro 5 năm',
+  custom: 'Pro bản quyền',
+};
+
+export type LicenseStatus = 'active' | 'paused' | 'revoked' | 'expired';
+
+export interface ToolLicense {
+  id?: string;
+  license_key: string;
+  hwid: string;
+  // Chỉ tool GPM mới có: all = dùng chung cả 3 app, còn lại là
+  // app riêng (gpm302 / gpm517 / adspower).
+  app_scope?: string;
+  customer_name?: string;
+  customer_contact?: string;
+  plan_key?: string;
+  duration_days?: number;
+  display_label?: string;
+  status: LicenseStatus;
+  expires_at?: string | null;
+  activated_at?: string | null;
+  last_seen_at?: string | null;
+  last_pc_name?: string;
+  last_os_user?: string;
+  activation_count?: number;
+  notes?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ToolUser {
+  id: string;
+  full_name: string;
+  contact: string;
+  email?: string | null;
+  status: 'active' | 'blocked';
+  notes?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ToolLog {
+  id: number;
+  license_key: string;
+  hwid?: string;
+  pc_name?: string;
+  os_user?: string;
+  event_type: string;
+  detail?: string;
+  created_at?: string;
+}

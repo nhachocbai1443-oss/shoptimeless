@@ -12,6 +12,7 @@ import ProductFormPage from './pages/ProductFormPage';
 import ProductNotesPage from './pages/ProductNotesPage';
 import ProductDetailPage from './pages/ProductDetailPage';
 import ShopPage from './pages/ShopPage';
+import ToolAdmin from './pages/ToolAdmin';
 import ChristmasDecor from './components/ChristmasDecor';
 import { User } from './types';
 
@@ -400,6 +401,21 @@ function App() {
                 : user && user.role === 'admin'
                   ? <ProductFormPage user={user} />
                   : <Navigate to="/" />
+            }
+          />
+
+          {/* Trang quản lý Tool (/tool, route thật là /#/tool, xem
+              index.tsx): chỉ admin chính, trên domain lạ thì chặn
+              như trang quản trị chính. Chưa đăng nhập thì sang
+              /login kèm returnTo để đăng nhập xong quay lại đây. */}
+          <Route
+            path="/tool"
+            element={
+              !isMainHost()
+                ? <BlockedMainPage />
+                : user && user.role === 'admin'
+                  ? <ToolAdmin user={user} />
+                  : <Navigate to="/login" state={{ returnTo: '/tool' }} replace />
             }
           />
 
