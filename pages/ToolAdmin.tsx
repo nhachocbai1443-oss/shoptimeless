@@ -524,6 +524,11 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
       showNotice('err', 'Nhập đủ Supabase URL và Service Role Key rồi mới lưu.');
       return;
     }
+    const se = schemaFieldError(cfgSchema);
+    if (se) {
+      showNotice('err', se);
+      return;
+    }
     const next = draftConfigFromForm(active);
     const list = configs.map((c) => (c.id === active.id ? next : c));
     setConfigs(list);
@@ -573,11 +578,28 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   };
 
   // --- Thêm tool mới ---
+  // Kiểm tra ô Schema: chỉ nhận tên schema (vd michanger), chặn
+  // nhập tên 3 bảng (vd michanger_users, ...) vì web tự thêm
+  // _users / _licenses / _logs vào sau tên schema.
+  const schemaFieldError = (schema: string): string => {
+    const s = schema.trim();
+    if (!s) return 'Nhập Schema Supabase.';
+    if (/[\s,.;]/.test(s) || s.includes('_users') || s.includes('_licenses') || s.includes('_logs')) {
+      return 'Ô Schema chỉ nhập tên schema thôi, vd michanger — không nhập tên 3 bảng (web tự thêm _users / _licenses / _logs).';
+    }
+    return '';
+  };
+
   const handleAddTool = async () => {
     if (!newName.trim() || !newSchema.trim() || !newPrefix.trim()) {
       // Báo lỗi NGAY TRONG FORM (báo ở đầu trang thì user cuộn
       // xuống form sẽ không thấy, tưởng bấm Lưu không có gì xảy ra).
       setAddToolError('Bạn nhập đủ Tên tool, Schema Supabase và Tiền tố key rồi bấm Lưu lại nhé (3 ô có dấu *).');
+      return;
+    }
+    const se = schemaFieldError(newSchema);
+    if (se) {
+      setAddToolError(se);
       return;
     }
     setAddToolError('');
