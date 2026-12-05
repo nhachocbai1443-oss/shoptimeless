@@ -99,6 +99,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
 
   // Form thêm tool mới (ở lưới tool).
   const [showAddTool, setShowAddTool] = useState(false);
+  const [addToolError, setAddToolError] = useState('');
   const [newName, setNewName] = useState('');
   const [newIcon, setNewIcon] = useState('🔧');
   const [newDesc, setNewDesc] = useState('');
@@ -574,9 +575,12 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   // --- Thêm tool mới ---
   const handleAddTool = async () => {
     if (!newName.trim() || !newSchema.trim() || !newPrefix.trim()) {
-      showNotice('err', 'Nhập đủ tên tool, schema và tiền tố key.');
+      // Báo lỗi NGAY TRONG FORM (báo ở đầu trang thì user cuộn
+      // xuống form sẽ không thấy, tưởng bấm Lưu không có gì xảy ra).
+      setAddToolError('Bạn nhập đủ Tên tool, Schema Supabase và Tiền tố key rồi bấm Lưu lại nhé (3 ô có dấu *).');
       return;
     }
+    setAddToolError('');
     let id = slugifyId(newName);
     if (configs.some((c) => c.id === id)) id = `${id}-${Date.now()}`;
     const scopes = parseScopesText(newScopes, newPrefix.trim().toUpperCase());
@@ -666,7 +670,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
 
           {/* Thẻ thêm tool mới */}
           <button
-            onClick={() => setShowAddTool(!showAddTool)}
+            onClick={() => { setShowAddTool(!showAddTool); setAddToolError(''); }}
             className="text-left bg-white rounded-[28px] border-2 border-dashed border-pink-200 shadow p-6 hover:border-primary transition-all"
           >
             <div className="text-4xl mb-3">＋</div>
@@ -724,8 +728,11 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
             </div>
             <div className="flex gap-3">
               <button onClick={handleAddTool} disabled={savingTool} className={btnPrimary}>Lưu tool mới</button>
-              <button onClick={() => setShowAddTool(false)} className={btnGhost}>Đóng</button>
+              <button onClick={() => { setShowAddTool(false); setAddToolError(''); }} className={btnGhost}>Đóng</button>
             </div>
+            {addToolError && (
+              <p className="text-sm font-bold text-red-600 bg-red-50 border border-red-100 rounded-2xl px-4 py-3">❌ {addToolError}</p>
+            )}
           </div>
         )}
       </div>
