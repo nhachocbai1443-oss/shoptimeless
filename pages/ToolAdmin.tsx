@@ -264,8 +264,8 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!active) return;
-    if (!formName.trim() || !formContact.trim()) {
-      showNotice('err', 'Nhập đủ tên khách và liên hệ (Zalo/SĐT).');
+    if (!formName.trim()) {
+      showNotice('err', 'Nhập tên khách hàng.');
       return;
     }
     setCreating(true);
@@ -433,8 +433,8 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
 
   const handleSaveUser = async () => {
     if (!active) return;
-    if (!userName.trim() || !userContact.trim()) {
-      showNotice('err', 'Nhập đủ tên khách và liên hệ.');
+    if (!userName.trim()) {
+      showNotice('err', 'Nhập tên khách hàng.');
       return;
     }
     setSavingUser(true);
@@ -900,7 +900,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                     <input value={formName} onChange={(e) => setFormName(e.target.value)} className={inputCls} />
                   </div>
                   <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-1">Zalo / SĐT / Liên hệ *</label>
+                    <label className="block text-sm font-bold text-gray-700 mb-1">Zalo / SĐT / Liên hệ (không bắt buộc)</label>
                     <input value={formContact} onChange={(e) => setFormContact(e.target.value)} className={inputCls} />
                   </div>
                   <div className="md:col-span-2">
@@ -1264,7 +1264,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                 <input value={userName} onChange={(e) => setUserName(e.target.value)} className={inputCls} />
               </div>
               <div>
-                <label className="block text-sm font-bold text-gray-700 mb-1">Zalo / SĐT / Liên hệ *</label>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Zalo / SĐT / Liên hệ (không bắt buộc)</label>
                 <input value={userContact} onChange={(e) => setUserContact(e.target.value)} className={inputCls} />
               </div>
               <div>
