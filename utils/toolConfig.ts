@@ -217,6 +217,8 @@ export async function loadToolConfigsFromCloud(): Promise<{ list: ToolConfig[]; 
 
 // Đẩy cấu hình lên database (merge chỉ field tool_configs, không
 // động tới các cài đặt khác trong doc). Trả về false khi ghi lỗi.
+// (Deploy 09/12: commit truoc khong kich hoat tren Vercel nen day
+// lai de kich hoat deploy moi.)
 export async function saveToolConfigsToCloud(list: ToolConfig[], updatedAt: number): Promise<boolean> {
   try {
     await setDoc(
