@@ -1,24 +1,25 @@
 // utils/toolConfig.ts — Danh sách các tool quản lý ở /tool và cấu
 // hình Supabase của từng tool.
 //
-// Vì sao cấu hình nằm ở trình duyệt của admin (localStorage) chứ
-// không nằm trong code hay trên server:
-// - Y hệt tool PC: file admin_config.json nằm trên máy admin, ai
-//   giữ file đó mới dùng được tool. Trên web, "máy admin" chính là
-//   trình duyệt admin đang dùng — nhập key 1 lần ở tab Cấu hình là
-//   xong, qua máy khác thì nhập lại.
-// - Key service_role KHÔNG được nhúng vào code web (repo public,
-//   ai cũng đọc được file JS) và cũng không cần thêm env vars trên
-//   Vercel nữa. Nó chỉ nằm trong localStorage của trình duyệt admin
-//   và đi thẳng từ trình duyệt đó sang Supabase, không qua server
-//   trung gian, không hiện trên trình duyệt của khách.
-// - Tool nào chưa nhập đủ URL + service key thì hiện "Chưa cấu hình"
-//   và không gọi gì cả.
+// Cấu hình được ĐỒNG BỘ QUA DATABASE (Firestore, doc app_settings/1,
+// field tool_configs) để máy nào đăng nhập admin chính (dinhtom)
+// cũng dùng được, khỏi nhập lại. localStorage chỉ còn là bộ nhớ đệm
+// trên từng máy (mở /tool không mạng vẫn thấy cấu hình đã lưu).
+// Mỗi lần lưu đều ghi kèm thời gian (updatedAt) để 2 máy không ghi
+// đè lẫn nhau: bên nào mới hơn thì thắng, bên cũ tải về.
+//
+// LƯU Ý BẢO MẬT (user đã chốt 09/12, không nhắc lại): database của
+// web hiện đọc công khai được, nên Service Role Key lưu ở đây thì ai
+// cũng đọc được — không chỉ người đăng nhập dinhtom. Key KHÔNG nằm
+// trong code web (repo public) và không cần env vars Vercel.
 //
 // Thêm tool mới: tool đó phải có cùng dạng database với 2 tool này
 // (1 schema Supabase với 3 bảng <schema>_users, <schema>_licenses,
 // <schema>_activation_logs) thì trang quản lý mới dùng chung được.
 // Tool dùng database khác dạng thì phải làm trang riêng.
+
+import { db } from '../firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 export interface ToolScope {
   // 1 app con trong tool (vd GPM có 3 app con). value là mã lưu ở
@@ -43,6 +44,12 @@ export interface ToolConfig {
 }
 
 const STORAGE_KEY = 'shoptimeless_tool_configs_v1';
+// Thời gian lưu gần nhất của cấu hình trên máy này (millis).
+const TS_KEY = 'shoptimeless_tool_configs_v1_updated_at';
+// Field chứa cấu hình tool trong doc app_settings/1 (Firestore).
+// Dùng chung doc cài đặt của shop vì collection mới bị Rules khóa
+// mặc định, còn doc này web đã đọc/ghi được sẵn.
+const CLOUD_FIELD = 'tool_configs';
 
 // 2 tool đã có sẵn: chỉ điền sẵn tên/schema/tiền tố, KHÔNG điền
 // sẵn URL/key — admin nhập 1 lần ở tab Cấu hình của từng tool.
@@ -122,11 +129,105 @@ export function loadToolConfigs(): ToolConfig[] {
   }
 }
 
-export function saveToolConfigs(list: ToolConfig[]): void {
+export function saveToolConfigs(list: ToolConfig[], updatedAt: number = Date.now()): number {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(TS_KEY, String(updatedAt));
   } catch {
     // Bộ nhớ trình duyệt đầy hoặc bị chặn thì lần sau nhập lại.
+  }
+  return updatedAt;
+}
+
+// Thời gian lưu gần nhất trên máy này (0 = chưa từng lưu).
+export function loadToolConfigsUpdatedAt(): number {
+  try {
+    const raw = localStorage.getItem(TS_KEY);
+    const n = raw ? Number(raw) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// Firestore không nhận giá trị undefined nên phải lược bỏ field
+// scopes khi tool không có app con, và ép các chuỗi về ''.
+function toCloudConfig(c: ToolConfig): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    id: c.id,
+    name: c.name,
+    desc: c.desc || '',
+    icon: c.icon || '',
+    supabaseUrl: c.supabaseUrl || '',
+    anonKey: c.anonKey || '',
+    serviceKey: c.serviceKey || '',
+    schema: c.schema,
+    keyPrefix: c.keyPrefix,
+  };
+  if (c.scopes && c.scopes.length > 0) {
+    out.scopes = c.scopes.map((s) => ({ value: s.value, label: s.label, prefix: s.prefix }));
+  }
+  return out;
+}
+
+function fromCloudConfig(raw: any): ToolConfig | null {
+  if (!isValidConfig(raw)) return null;
+  const scopes = Array.isArray(raw.scopes)
+    ? raw.scopes
+        .filter((s: any) => s && typeof s.value === 'string' && typeof s.label === 'string')
+        .map((s: any) => ({ value: s.value, label: s.label, prefix: typeof s.prefix === 'string' ? s.prefix : raw.keyPrefix }))
+    : undefined;
+  return {
+    id: raw.id,
+    name: raw.name,
+    desc: typeof raw.desc === 'string' ? raw.desc : '',
+    icon: typeof raw.icon === 'string' ? raw.icon : '',
+    supabaseUrl: typeof raw.supabaseUrl === 'string' ? raw.supabaseUrl : '',
+    anonKey: typeof raw.anonKey === 'string' ? raw.anonKey : '',
+    serviceKey: typeof raw.serviceKey === 'string' ? raw.serviceKey : '',
+    schema: raw.schema,
+    keyPrefix: raw.keyPrefix,
+    scopes: scopes && scopes.length > 0 ? scopes : undefined,
+  };
+}
+
+// Đọc cấu hình tool trên database. Trả về null khi chưa từng đồng
+// bộ (field chưa có) hoặc không đọc được (mất mạng, Rules chặn).
+export async function loadToolConfigsFromCloud(): Promise<{ list: ToolConfig[]; updatedAt: number } | null> {
+  try {
+    const snap = await getDoc(doc(db, 'app_settings', '1'));
+    if (!snap.exists()) return null;
+    const raw = snap.data()?.[CLOUD_FIELD];
+    if (raw == null) return null;
+    // Dạng cũ (nếu có): field là mảng trực tiếp.
+    if (Array.isArray(raw)) {
+      const list = raw.map(fromCloudConfig).filter((c: ToolConfig | null): c is ToolConfig => c !== null);
+      return { list, updatedAt: 0 };
+    }
+    if (typeof raw !== 'object') return null;
+    const list = Array.isArray(raw.configs)
+      ? raw.configs.map(fromCloudConfig).filter((c: ToolConfig | null): c is ToolConfig => c !== null)
+      : [];
+    const updatedAt = typeof raw.updatedAt === 'number' ? raw.updatedAt : 0;
+    return { list, updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+// Đẩy cấu hình lên database (merge chỉ field tool_configs, không
+// động tới các cài đặt khác trong doc). Trả về false khi ghi lỗi.
+export async function saveToolConfigsToCloud(list: ToolConfig[], updatedAt: number): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'app_settings', '1'),
+      { [CLOUD_FIELD]: { configs: list.map(toCloudConfig), updatedAt } },
+      { merge: true },
+    );
+    return true;
+  } catch (err) {
+    console.error('Sync tool configs to cloud failed:', err);
+    return false;
   }
 }
 

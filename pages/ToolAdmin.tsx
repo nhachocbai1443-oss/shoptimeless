@@ -8,8 +8,8 @@
 //   app con (như GPM: 5.1.7 / 3.0.2 / AdsPower) thì mỗi app 1 tab,
 //   rồi tới tab Khách hàng, Nhật ký, Cấu hình.
 // - Tab Cấu hình: nhập URL + key Supabase của tool đó ngay trên web
-//   (như tab Cấu Hình Supabase ở tool PC), lưu trong trình duyệt
-//   admin. Thêm tool mới cũng ở đây (tên, schema, tiền tố key...).
+//   (như tab Cấu Hình Supabase ở tool PC). Cấu hình lưu vào database
+//   nên máy nào đăng nhập admin chính cũng dùng được, khỏi nhập lại.
 // - Phần mở khóa app trên máy khách KHÔNG có ở đây — khách vẫn dùng
 //   tool .exe trên máy mình như cũ.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +18,9 @@ import {
   ToolConfig,
   loadToolConfigs,
   saveToolConfigs,
+  loadToolConfigsUpdatedAt,
+  loadToolConfigsFromCloud,
+  saveToolConfigsToCloud,
   isToolConfigured,
   appScopeTabs,
   scopeLabel,
@@ -140,6 +143,34 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   };
 
   const showNotice = (kind: 'ok' | 'err', text: string) => setNotice({ kind, text });
+
+  // Đồng bộ cấu hình tool qua database (Firestore app_settings):
+  // máy nào đăng nhập admin chính cũng tải được cấu hình đã lưu.
+  // Bên nào mới hơn thì thắng (so bằng updatedAt) để 2 máy không
+  // ghi đè lẫn nhau; máy chưa từng đồng bộ mà đã có cấu hình thì
+  // đẩy lên 1 lần để các máy khác tải về được.
+  const cloudSynced = useRef(false);
+  useEffect(() => {
+    if (cloudSynced.current) return;
+    cloudSynced.current = true;
+    (async () => {
+      const cloud = await loadToolConfigsFromCloud();
+      const local = loadToolConfigs();
+      const localTs = loadToolConfigsUpdatedAt();
+      if (cloud) {
+        if (cloud.updatedAt > localTs) {
+          saveToolConfigs(cloud.list, cloud.updatedAt);
+          setConfigs(loadToolConfigs());
+        } else if (localTs > cloud.updatedAt) {
+          await saveToolConfigsToCloud(local, localTs);
+        }
+      } else if (local.some((c) => c.supabaseUrl.trim())) {
+        const ts = Date.now();
+        saveToolConfigs(local, ts);
+        await saveToolConfigsToCloud(local, ts);
+      }
+    })();
+  }, []);
 
   // Tab mặc định khi mở 1 tool: tab app đầu tiên (tool nhiều app)
   // hoặc tab Key (tool 1 app).
@@ -532,7 +563,8 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     const next = draftConfigFromForm(active);
     const list = configs.map((c) => (c.id === active.id ? next : c));
     setConfigs(list);
-    saveToolConfigs(list);
+    const ts = saveToolConfigs(list);
+    saveToolConfigsToCloud(list, ts);
     setConnected(null);
     showNotice('ok', 'Đã lưu cấu hình. Đang kiểm tra kết nối…');
     try {
@@ -573,7 +605,8 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setArmedDelete('');
     const list = configs.filter((c) => c.id !== active.id);
     setConfigs(list);
-    saveToolConfigs(list);
+    const ts = saveToolConfigs(list);
+    saveToolConfigsToCloud(list, ts);
     backToGrid();
   };
 
@@ -620,7 +653,8 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     };
     const list = [...configs, cfg];
     setConfigs(list);
-    saveToolConfigs(list);
+    const ts = saveToolConfigs(list);
+    saveToolConfigsToCloud(list, ts);
     setShowAddTool(false);
     setNewName('');
     setNewIcon('🔧');
@@ -734,7 +768,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
                 <input value={newAnon} onChange={(e) => setNewAnon(e.target.value)} className={inputCls} />
               </div>
               <div className="md:col-span-2">
-                <label className="block text-sm font-bold text-gray-700 mb-1">Service Role Key (cần để quản lý key, chỉ lưu trong trình duyệt của bạn)</label>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Service Role Key (cần để quản lý key, lưu vào database để máy khác dùng được)</label>
                 <input value={newService} onChange={(e) => setNewService(e.target.value)} className={inputCls} />
               </div>
               <div className="md:col-span-2">
@@ -1125,7 +1159,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
       {tab === 'config' && (
         <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 space-y-4">
           <h3 className="font-cute font-bold text-lg text-gray-800">☁️ Cấu hình Supabase — {active.name}</h3>
-          <p className="text-sm text-gray-400">Nhập URL + key Supabase của tool này 1 lần là dùng được (giống tab Cấu Hình Supabase ở tool PC). Key chỉ lưu trong trình duyệt của bạn, không nằm trong code web.</p>
+          <p className="text-sm text-gray-400">Nhập URL + key Supabase của tool này 1 lần là dùng được (giống tab Cấu Hình Supabase ở tool PC). Cấu hình lưu vào database, máy nào đăng nhập admin cũng dùng được. Key không nằm trong code web.</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-1">Tên tool</label>
