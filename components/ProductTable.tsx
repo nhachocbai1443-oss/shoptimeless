@@ -9,6 +9,10 @@ interface ProductTableProps {
   onDelete?: (id: string) => void;
   onDuplicate?: (product: Product) => void;
   onToggleHidden?: (product: Product) => void;
+  // Bấm sao ở cột Thao tác: bật/tắt cờ is_hot. Bật sao thì sản
+  // phẩm hiện thêm ở mục Deal hot ngoài trang khách, vẫn ở
+  // nguyên danh mục cũ.
+  onToggleHot?: (product: Product) => void;
   onReorder?: (category: string, orderedIds: string[]) => void;
   showCategory?: boolean;
   showSortOrder?: boolean;
@@ -26,6 +30,7 @@ const ProductTable: React.FC<ProductTableProps> = ({
   onDelete,
   onDuplicate,
   onToggleHidden,
+  onToggleHot,
   onReorder,
   showCategory = false,
   showSortOrder = false,
@@ -410,6 +415,37 @@ const ProductTable: React.FC<ProductTableProps> = ({
         {isAdmin && (
           <td className="px-3 py-4 text-center">
             <div className="flex items-center justify-center gap-1.5 flex-nowrap">
+              {onToggleHot && (
+                <button
+                  type="button"
+                  onClick={() => onToggleHot(product)}
+                  className={`w-8 h-8 shrink-0 flex items-center justify-center rounded-xl border transition-all hover:scale-105 active:scale-95 ${
+                    product.is_hot
+                      ? 'bg-amber-50 border-amber-200 hover:bg-amber-100'
+                      : 'bg-gray-50 border-gray-100 hover:bg-amber-50'
+                  }`}
+                  title={
+                    product.is_hot
+                      ? 'Đang hiện ở mục Deal hot — bấm để bỏ sao'
+                      : 'Bấm sao để đưa vào mục Deal hot (vẫn ở danh mục cũ)'
+                  }
+                  aria-label={
+                    product.is_hot
+                      ? 'Bỏ khỏi mục Deal hot'
+                      : 'Đưa vào mục Deal hot'
+                  }
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24">
+                    <path
+                      d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+                      fill={product.is_hot ? '#f59e0b' : 'none'}
+                      stroke={product.is_hot ? '#d97706' : '#d1d5db'}
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              )}
               <button
                 onClick={() => onEdit?.(product)}
                 className="w-8 h-8 shrink-0 flex items-center justify-center bg-yellow-50 text-yellow-600 rounded-xl hover:bg-yellow-100 transition-colors border border-yellow-100"

@@ -661,7 +661,7 @@ const ProductFormPage: React.FC<Props> = ({ user, shopSlug }) => {
               >
                 <div className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${form.is_hot ? 'translate-x-7' : 'translate-x-1'}`}></div>
               </div>
-              <span className="font-bold text-sm text-gray-700">🔥 Sản phẩm HOT</span>
+              <span className="font-bold text-sm text-gray-700">⭐ Sản phẩm HOT — hiện ở mục Deal hot</span>
             </label>
             <label className="flex items-center gap-3 cursor-pointer select-none">
               <div

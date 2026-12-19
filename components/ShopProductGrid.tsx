@@ -39,6 +39,16 @@ const pageList = (total: number, current: number): (number | '…')[] => {
   return out;
 };
 
+// Chuẩn hoá tên danh mục để nhận diện mục "Deal hot" bất kể viết
+// hoa/thường hay có dấu: "DEAL HOT", "Deal hot", "Deal Hot" đều khớp.
+const normalizeCategoryName = (name: string): string =>
+  (name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+
 // Màu nền khung từng thẻ sản phẩm, xoay vòng 6 tông pastel nhạt để
 // thẻ tách khỏi nền trắng của khung danh mục (thẻ trắng trên nền
 // trắng nhìn không rõ). Viết đủ tên class để Tailwind nhận diện.
@@ -111,6 +121,19 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
     user?.role === 'admin' ||
     (user?.role === 'subadmin' && !!shopSlug && user.shop_slug === shopSlug);
 
+  // Mục "Deal hot" của shop này (nếu Cài đặt có danh mục đó):
+  // sản phẩm được bấm sao (is_hot) ở trang quản trị sẽ hiện THÊM
+  // ở mục này, ngoài danh mục gốc của nó — bỏ sao thì chỉ còn ở
+  // danh mục gốc. Shop nào chưa có danh mục Deal hot trong Cài
+  // đặt thì sao chỉ là cờ HOT như cũ, không hiện thêm khung nào.
+  const dealHotCategory = useMemo(
+    () =>
+      categoryOrder.find((c) =>
+        normalizeCategoryName(c).includes('deal hot')
+      ) || null,
+    [categoryOrder]
+  );
+
   // Nhóm sản phẩm theo danh mục (giữ đúng cách nhóm của trang cũ).
   // Bọc useMemo để các mảng dẫn xuất giữ nguyên tham chiếu khi
   // products không đổi — nếu không, useEffect của mũi tên hàng
@@ -125,9 +148,22 @@ const ShopProductGrid: React.FC<ShopProductGridProps> = ({
         if (!canSeeHidden && hiddenCategories.includes(cat)) return acc;
         if (!acc[cat]) acc[cat] = [];
         acc[cat].push(product);
+        // Được bấm sao (is_hot) thì hiện thêm ở mục Deal hot,
+        // vẫn ở nguyên danh mục cũ ở trên. Sản phẩm vốn thuộc
+        // danh mục Deal hot rồi thì không nhân đôi. Mục Deal hot
+        // đang ẩn thì khách cũng không thấy bản sao ở đó.
+        if (
+          product.is_hot &&
+          dealHotCategory &&
+          cat !== dealHotCategory &&
+          (canSeeHidden || !hiddenCategories.includes(dealHotCategory))
+        ) {
+          if (!acc[dealHotCategory]) acc[dealHotCategory] = [];
+          acc[dealHotCategory].push(product);
+        }
         return acc;
       }, {} as Record<string, Product[]>),
-    [products, canSeeHidden, hiddenCategories]
+    [products, canSeeHidden, hiddenCategories, dealHotCategory]
   );
 
   // Sắp xếp danh mục theo thứ tự từ Cài đặt, danh mục không có

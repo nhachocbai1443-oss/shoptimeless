@@ -511,6 +511,29 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
     }
   };
 
+  // Bấm sao ở cột Thao tác: bật/tắt cờ is_hot. Bật sao thì sản
+  // phẩm tự hiện THÊM ở mục Deal hot ngoài trang khách, nhưng vẫn
+  // ở nguyên danh mục cũ (không chuyển danh mục, không mất khỏi
+  // danh mục cũ). Bỏ sao thì chỉ còn ở danh mục cũ. Cập nhật giao
+  // diện ngay, ghi lỗi thì trả lại trạng thái cũ.
+  const handleToggleHot = async (product: Product) => {
+    const nextHot = !product.is_hot;
+    const previousProducts = products;
+    setProducts(
+      products.map((p) =>
+        p.id === product.id ? { ...p, is_hot: nextHot } : p
+      )
+    );
+    try {
+      await updateDoc(doc(db, 'products', product.id), {
+        is_hot: nextHot,
+      });
+    } catch (err) {
+      console.error('Error toggling product hot:', err);
+      setProducts(previousProducts);
+    }
+  };
+
   // Lưu thứ tự kéo-thả: orderedIds là thứ tự mới trong 1 danh mục.
   // Gán lại sort_order = 1, 2, 3... theo đúng thứ tự đó, cập nhật
   // giao diện ngay rồi mới ghi Firestore; ghi lỗi thì trả lại thứ
@@ -1010,6 +1033,7 @@ const AdminDashboard: React.FC<Props> = ({ user, shopSlug }) => {
                 onEdit={(p) => navigate(productFormPath(p.id))}
                 onDuplicate={handleDuplicateProduct}
                 onToggleHidden={handleToggleHidden}
+                onToggleHot={handleToggleHot}
                 onReorder={handleReorderProducts}
                 onDelete={handleDeleteProduct}
                 showCategory={true}
