@@ -15,7 +15,7 @@
 // port y hệt code Python gốc của 2 tool (cùng bảng chữ cái sinh
 // key, cùng gói hạn, cùng cách ghi log admin).
 
-import { ToolLicense, ToolLog, ToolUser, TOOL_PLAN_DAYS, TOOL_PLAN_LABELS } from '../types';
+import { ToolLicense, ToolLog, ToolPoolAccount, ToolUser, TOOL_PLAN_DAYS, TOOL_PLAN_LABELS } from '../types';
 import { ToolConfig, isToolConfigured, toolTables, scopePrefix } from './toolConfig';
 
 // --- Sinh key + tính hạn (port từ unlock_capcut.py / gpm_core.py) ---
@@ -302,6 +302,84 @@ export function createToolApi(admin: string) {
       if (k) params.push(`license_key=eq.${esc(k)}`);
       const rows = (await sbRequest(cfg, 'GET', `/${t.logs}?${params.join('&')}`)) || [];
       return { rows: rows as ToolLog[] };
+    },
+
+    // --- Pool tài khoản CapCut Pro (chỉ select cột hiển thị, không kéo cookie/token thô về trình duyệt) ---
+    listPoolAccounts: async (cfg: ToolConfig) => {
+      const cols = 'id,label,tt_target_idc,enabled,cooldown_until,ok_count,fail_count,last_error,last_used_at,created_at';
+      const rows = (await sbRequest(cfg, 'GET', `/capcut_pool_accounts?select=${cols}&order=created_at.asc`)) || [];
+      return { rows: rows as ToolPoolAccount[] };
+    },
+
+    addPoolAccountsBulk: async (cfg: ToolConfig, rawText: string) => {
+      const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+      const records: Record<string, unknown>[] = [];
+      for (const s of lines) {
+        let sessionid = '';
+        let ttToken = '';
+        let csrf = '';
+        let idc = 'sg1';
+        let label = '';
+        let cookieRaw = '';
+        if (s.includes('sessionid=') && !s.includes('|')) {
+          cookieRaw = s;
+          const m = s.match(/sessionid=([^;\s]+)/);
+          sessionid = m ? m[1] : '';
+        } else {
+          const parts = s.split('|').map((p) => p.trim());
+          sessionid = parts[0] || '';
+          ttToken = parts[1] || '';
+          idc = parts[2] || 'sg1';
+          label = parts[3] || '';
+          csrf = parts[4] || '';
+        }
+        if (!sessionid && !ttToken && !cookieRaw) continue;
+        const fallbackTag = (sessionid || randomKeyPart()).slice(0, 6);
+        records.push({
+          label: label || `pro_${fallbackTag}`,
+          sessionid,
+          x_tt_token: ttToken,
+          csrf_token: csrf,
+          cookie_raw: cookieRaw,
+          tt_target_idc: idc,
+          enabled: true,
+        });
+      }
+      if (records.length === 0) {
+        throw new SbError(400, 'Chưa có dòng tài khoản hợp lệ. Định dạng: sessionid|x-tt-token|sg1|ten_acc hoặc dán nguyên chuỗi sessionid=...');
+      }
+      const inserted = await sbRequest(
+        cfg,
+        'POST',
+        '/capcut_pool_accounts?on_conflict=sessionid,x_tt_token,cookie_raw',
+        records,
+        'resolution=ignore-duplicates,return=representation',
+      );
+      const added = Array.isArray(inserted) ? inserted.length : 0;
+      return { added, totalParsed: records.length };
+    },
+
+    togglePoolAccount: async (cfg: ToolConfig, id: string, nextEnabled: boolean) => {
+      const patch: Record<string, unknown> = { enabled: nextEnabled };
+      if (nextEnabled) patch.cooldown_until = '1970-01-01T00:00:00Z';
+      await sbRequest(cfg, 'PATCH', `/capcut_pool_accounts?id=eq.${esc(id)}`, patch, 'return=minimal');
+      return { ok: true };
+    },
+
+    resetPoolCooldowns: async (cfg: ToolConfig) => {
+      await sbRequest(
+        cfg,
+        'PATCH',
+        '/capcut_pool_accounts?id=not.is.null',
+        { cooldown_until: '1970-01-01T00:00:00Z', last_error: '' },
+        'return=minimal',
+      );
+      return { ok: true };
+    },
+
+    deletePoolAccount: async (cfg: ToolConfig, id: string) => {
+      await sbRequest(cfg, 'DELETE', `/capcut_pool_accounts?id=eq.${esc(id)}`);
+      return { ok: true };
     },
   };
 }
