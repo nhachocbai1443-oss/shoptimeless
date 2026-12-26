@@ -214,3 +214,16 @@ export interface ToolLog {
   detail?: string;
   created_at?: string;
 }
+
+export interface ToolPoolAccount {
+  id: string;
+  label: string;
+  tt_target_idc: string;
+  enabled: boolean;
+  cooldown_until?: string | null;
+  ok_count: number;
+  fail_count: number;
+  last_error?: string;
+  last_used_at?: string | null;
+  created_at?: string;
+}
