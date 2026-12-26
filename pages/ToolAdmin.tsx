@@ -13,7 +13,7 @@
 // - Phần mở khóa app trên máy khách KHÔNG có ở đây — khách vẫn dùng
 //   tool .exe trên máy mình như cũ.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ToolLicense, ToolLog, ToolUser, TOOL_PLANS, User } from '../types';
+import { ToolLicense, ToolLog, ToolPoolAccount, ToolUser, TOOL_PLANS, User } from '../types';
 import {
   ToolConfig,
   loadToolConfigs,
@@ -57,6 +57,10 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
   const [licenses, setLicenses] = useState<ToolLicense[]>([]);
   const [users, setUsers] = useState<ToolUser[]>([]);
   const [logs, setLogs] = useState<ToolLog[]>([]);
+  const [poolAccounts, setPoolAccounts] = useState<ToolPoolAccount[]>([]);
+  const [poolBulkText, setPoolBulkText] = useState('');
+  const [addingPool, setAddingPool] = useState(false);
+  const [poolTableMissing, setPoolTableMissing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -236,6 +240,25 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     }
   }, [api]);
 
+  const loadPoolAccounts = useCallback(async (cfg: ToolConfig) => {
+    setLoading(true);
+    setNotice(null);
+    setPoolTableMissing(false);
+    try {
+      const data = await api.listPoolAccounts(cfg);
+      setPoolAccounts(data.rows);
+    } catch (err: any) {
+      const msg = String(err?.message || 'Không tải được danh sách Pool CapCut.');
+      if (msg.includes('404') || msg.toLowerCase().includes('capcut_pool_accounts') || msg.toLowerCase().includes('relation')) {
+        setPoolTableMissing(true);
+      }
+      showNotice('err', msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  const hasCapCutPool = !!active && active.schema.trim().toLowerCase() === 'capcut';
   const isKeysTab = (t: string) => t === 'keys' || appTabs.some((s) => s.value === t);
 
   // Đổi tool/tab: kiểm tra kết nối + tải lại dữ liệu của tab đó.
@@ -246,6 +269,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setLicenses([]);
     setUsers([]);
     setLogs([]);
+    setPoolAccounts([]);
     setNotice(null);
     api.ping(active)
       .then(() => setConnected(true))
@@ -256,6 +280,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     if (isKeysTab(tab)) loadLicenses(active, keySearch, keyStatus, tab === 'keys' ? '' : tab);
     if (tab === 'users') loadUsers(active, userSearch);
     if (tab === 'logs') loadLogs(active, logKey);
+    if (tab === 'pool') loadPoolAccounts(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, tab]);
 
@@ -265,6 +290,7 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setNotice(null);
     if (next === 'users') loadUsers(active, userSearch);
     else if (next === 'logs') loadLogs(active, logKey);
+    else if (next === 'pool') loadPoolAccounts(active);
     else if (next === 'config') loadConfigForm(active);
     else loadLicenses(active, keySearch, keyStatus, next === 'keys' ? '' : next);
   };
@@ -521,6 +547,69 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
     setLogKey(key);
     setTab('logs');
     loadLogs(active, key);
+  };
+
+  // --- Pool tài khoản CapCut Pro ---
+  const handleAddPoolBulk = async () => {
+    if (!active) return;
+    if (!poolBulkText.trim()) {
+      showNotice('err', 'Vui lòng dán ít nhất 1 dòng tài khoản CapCut Pro.');
+      return;
+    }
+    setAddingPool(true);
+    setNotice(null);
+    try {
+      const res = await api.addPoolAccountsBulk(active, poolBulkText);
+      setPoolBulkText('');
+      showNotice('ok', `Đã nạp ${res.added}/${res.totalParsed} tài khoản Pro mới vào Pool (acc trùng tự bỏ qua).`);
+      loadPoolAccounts(active);
+    } catch (err: any) {
+      showNotice('err', err?.message || 'Nạp tài khoản Pool thất bại.');
+    } finally {
+      setAddingPool(false);
+    }
+  };
+
+  const handleTogglePool = async (acc: ToolPoolAccount) => {
+    if (!active) return;
+    setNotice(null);
+    try {
+      await api.togglePoolAccount(active, acc.id, !acc.enabled);
+      showNotice('ok', acc.enabled ? `Đã tắt acc ${acc.label}.` : `Đã bật lại acc ${acc.label}.`);
+      loadPoolAccounts(active);
+    } catch (err: any) {
+      showNotice('err', err?.message || 'Đổi trạng thái acc thất bại.');
+    }
+  };
+
+  const handleResetPoolCooldowns = async () => {
+    if (!active) return;
+    setNotice(null);
+    try {
+      await api.resetPoolCooldowns(active);
+      showNotice('ok', 'Đã xóa toàn bộ Cooldown cho tất cả acc trong Pool.');
+      loadPoolAccounts(active);
+    } catch (err: any) {
+      showNotice('err', err?.message || 'Xóa Cooldown thất bại.');
+    }
+  };
+
+  const handleDeletePool = async (acc: ToolPoolAccount) => {
+    if (!active) return;
+    const armKey = `pool:${acc.id}`;
+    if (armedDelete !== armKey) {
+      armDelete(armKey);
+      return;
+    }
+    setArmedDelete('');
+    setNotice(null);
+    try {
+      await api.deletePoolAccount(active, acc.id);
+      showNotice('ok', `Đã xóa acc ${acc.label} khỏi Pool.`);
+      loadPoolAccounts(active);
+    } catch (err: any) {
+      showNotice('err', err?.message || 'Xóa acc Pool thất bại.');
+    }
   };
 
   // --- Cấu hình tool ---
@@ -856,6 +945,14 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
           >
             📜 Nhật ký
           </button>
+          {hasCapCutPool && (
+            <button
+              onClick={() => switchTab('pool')}
+              className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === 'pool' ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
+            >
+              🌊 Pool CapCut
+            </button>
+          )}
           <button
             onClick={() => switchTab('config')}
             className={`px-5 py-2.5 rounded-2xl font-bold transition-all ${tab === 'config' ? 'bg-primary text-white shadow-md' : 'bg-white border-2 border-pink-100 text-gray-600 hover:border-primary'}`}
@@ -1154,6 +1251,132 @@ const ToolAdmin: React.FC<Props> = ({ user }) => {
           )}
         </div>
       )}
+
+      {/* ============ TAB POOL CAPCUT ============ */}
+      {configured && tab === 'pool' && hasCapCutPool && (() => {
+        const nowMs = Date.now();
+        const enabledCount = poolAccounts.filter((a) => a.enabled).length;
+        const cooldownCount = poolAccounts.filter((a) => a.enabled && a.cooldown_until && Date.parse(a.cooldown_until) > nowMs).length;
+        const totalOk = poolAccounts.reduce((s, a) => s + (Number(a.ok_count) || 0), 0);
+        const totalFail = poolAccounts.reduce((s, a) => s + (Number(a.fail_count) || 0), 0);
+        return (
+          <div className="space-y-4">
+            {poolTableMissing && (
+              <div className="bg-yellow-50 border-2 border-yellow-100 rounded-[28px] p-5 text-sm text-yellow-800 space-y-1">
+                <div className="font-bold">Chưa có bảng Pool trên Supabase schema <span className="font-mono">capcut</span>.</div>
+                <div>Mở Supabase Dashboard → SQL Editor → chạy file <span className="font-mono font-bold">01_capcut_pool_schema.sql</span> 1 lần, rồi bấm Làm mới.</div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-cute font-bold text-lg text-gray-800">🌊 Kho Tài Khoản CapCut Pro Pool (Auto Captions)</h3>
+                  <p className="text-xs text-gray-400 mt-0.5">Cookie/Token lưu ẩn trong bảng bảo mật RLS trên Supabase, trình duyệt và máy khách không bao giờ đọc ngược lại được.</p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs font-bold">
+                  <span className="bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full">Tổng: {poolAccounts.length}</span>
+                  <span className="bg-green-100 text-green-700 px-3 py-1.5 rounded-full">Đang bật: {enabledCount}</span>
+                  <span className="bg-yellow-100 text-yellow-700 px-3 py-1.5 rounded-full">Cooldown: {cooldownCount}</span>
+                  <span className="bg-blue-100 text-blue-700 px-3 py-1.5 rounded-full">OK: {totalOk}</span>
+                  <span className="bg-red-100 text-red-700 px-3 py-1.5 rounded-full">Lỗi: {totalFail}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-1">
+                  Dán tài khoản Pro hàng loạt (mỗi dòng 1 acc: <span className="font-mono text-xs text-primary">sessionid|x-tt-token|sg1|ten_goi_nho</span> hoặc dán nguyên chuỗi <span className="font-mono text-xs">sessionid=...</span>)
+                </label>
+                <textarea
+                  value={poolBulkText}
+                  onChange={(e) => setPoolBulkText(e.target.value)}
+                  rows={4}
+                  placeholder={'sessionid_pro_1|x_tt_token_1|sg1|AccPro_01\nsessionid_pro_2|x_tt_token_2|sg1|AccPro_02'}
+                  className={`${inputCls} font-mono text-xs`}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <button onClick={handleAddPoolBulk} disabled={addingPool} className={btnPrimary}>
+                  {addingPool ? 'Đang nạp…' : '＋ Nạp acc vào Pool'}
+                </button>
+                <button onClick={() => loadPoolAccounts(active)} disabled={loading} className={btnGhost}>🔄 Làm mới</button>
+                <button onClick={handleResetPoolCooldowns} className={btnGhost}>🧹 Xóa toàn bộ Cooldown</button>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-[28px] border-2 border-pink-100 shadow overflow-x-auto">
+              {loading ? (
+                <p className="p-6 text-gray-400 font-bold">Đang tải…</p>
+              ) : poolAccounts.length === 0 ? (
+                <p className="p-6 text-gray-400 font-bold">Chưa có tài khoản Pro nào trong Pool. Dán acc ở khung trên rồi bấm “Nạp acc vào Pool”.</p>
+              ) : (
+                <table className="w-full text-sm min-w-[780px]">
+                  <thead>
+                    <tr className="text-left text-gray-400 border-b-2 border-pink-50">
+                      <th className="px-4 py-3">Nhãn acc</th>
+                      <th className="px-4 py-3">IDC</th>
+                      <th className="px-4 py-3">Trạng thái</th>
+                      <th className="px-4 py-3">OK / Lỗi</th>
+                      <th className="px-4 py-3">Lần dùng gần nhất</th>
+                      <th className="px-4 py-3">Lỗi gần nhất</th>
+                      <th className="px-4 py-3">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {poolAccounts.map((acc) => {
+                      const cdSec = acc.cooldown_until ? Math.max(0, Math.floor((Date.parse(acc.cooldown_until) - nowMs) / 1000)) : 0;
+                      const armKey = `pool:${acc.id}`;
+                      return (
+                        <tr key={acc.id} className="border-b border-pink-50 hover:bg-pink-50/40">
+                          <td className="px-4 py-3 font-bold text-gray-800">{acc.label}</td>
+                          <td className="px-4 py-3 font-mono text-xs text-gray-600">{acc.tt_target_idc || 'sg1'}</td>
+                          <td className="px-4 py-3">
+                            {!acc.enabled ? (
+                              <span className="px-2 py-1 rounded-full text-xs font-bold bg-gray-200 text-gray-600">Đang tắt</span>
+                            ) : cdSec > 0 ? (
+                              <span className="px-2 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700">Cooldown {cdSec}s</span>
+                            ) : (
+                              <span className="px-2 py-1 rounded-full text-xs font-bold bg-green-100 text-green-700">Sẵn sàng</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs">
+                            <span className="text-green-700 font-bold">{acc.ok_count ?? 0}</span>
+                            <span className="text-gray-400"> / </span>
+                            <span className="text-red-600 font-bold">{acc.fail_count ?? 0}</span>
+                          </td>
+                          <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
+                            {acc.last_used_at && Date.parse(acc.last_used_at) > 86400000 ? fmtDateTime(acc.last_used_at) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-red-500 max-w-[220px] truncate" title={acc.last_error || ''}>
+                            {acc.last_error || '—'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                onClick={() => handleTogglePool(acc)}
+                                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold ${acc.enabled ? 'bg-yellow-50 text-yellow-700 hover:bg-yellow-100' : 'bg-green-50 text-green-700 hover:bg-green-100'}`}
+                              >
+                                {acc.enabled ? 'Tắt' : 'Bật lại'}
+                              </button>
+                              <button
+                                onClick={() => handleDeletePool(acc)}
+                                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold ${armedDelete === armKey ? 'bg-red-600 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'}`}
+                              >
+                                {armedDelete === armKey ? 'Bấm lại để xóa' : 'Xóa'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ============ TAB CẤU HÌNH ============ */}
       {tab === 'config' && (
